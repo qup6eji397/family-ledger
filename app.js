@@ -177,10 +177,11 @@
   }
 
   /** 數字從舊值滾動到新值（結餘、收入、支出） */
-  function countUp(el, from, to) {
+  function countUp(el, from, to, dur) {
     if (!el) return;
     if (!ANIM_ON || from === to || from == null) { el.textContent = money(to); return; }
-    const t0 = performance.now(), dur = 450;
+    const t0 = performance.now();
+    dur = dur || 450;
     const step = now => {
       const p = Math.min((now - t0) / dur, 1);
       const e = 1 - Math.pow(1 - p, 3);          // easeOutCubic
@@ -224,7 +225,8 @@
     if (h.startsWith('edit/')) { scrollToY(0); return openForm('tx', decodeURIComponent(h.slice(5))); }
     if (h.startsWith('inc/')) { scrollToY(0); return openForm('inc', decodeURIComponent(h.slice(4))); }
     if (h.startsWith('me/')) { scrollToY(0); return renderMeSub(h); }
-    if (h === 'analysis') { if (!fromSub) scrollToY(0); else setTimeout(() => scrollToY(S.anaScroll || 0), 0); return renderAnalysis(true); }
+    if (h === 'analysis') { if (!fromSub) S.anaShownTotal = null;   // 每次進分析，圓餅圖中間的總額跟圓弧一起從 0 長上來
+      if (!fromSub) scrollToY(0); else setTimeout(() => scrollToY(S.anaScroll || 0), 0); return renderAnalysis(true); }
     if (h === 'savings') { scrollToY(0); return openCached('savings', 'savings', renderSavings); }
     if (h === 'me') { scrollToY(0); return openCached('me', 'mine', renderMe); }
     return renderDetail(true, fromSub);
@@ -331,13 +333,20 @@
     if (hasCache && S.monthStale) refreshMonthQuietly();
   }
 
+  /** 兩份月份資料內容一樣嗎（一樣就不用重畫，避免畫面跳動） */
+  function sameMonth(a, b) {
+    return !!a && !!b && a.ym === b.ym && JSON.stringify([a.records, a.incomes, a.pendingRecon]) === JSON.stringify([b.records, b.incomes, b.pendingRecon]);
+  }
+
   /** 背景重抓這個月，抓到後保持捲動位置重畫 */
   function refreshMonthQuietly() {
     const ym = S.ym;
     api('month', { ym: ym, who: 'all' }).then(d => {
       S.monthCache[ym] = d;
       if (S.ym !== ym) return;
+      const same = sameMonth(S.month, d);
       S.month = d; S.monthStale = false;
+      if (same) return;   // 沒有變動就不重畫
       if (location.hash === '' || location.hash === '#detail') { const y = SC.scrollTop; drawDetail(true); scrollToY(y); }
     }).catch(() => {});
   }
@@ -1024,8 +1033,19 @@
       api('month', { ym: ym, who: 'all' }).then(d => {
         S.monthCache[ym] = d;
         if (S.ym !== ym) return;
+        const same = sameMonth(S.month, d);
         S.month = d; S.monthStale = false;
-        if (location.hash === '#analysis') { const y = SC.scrollTop; drawAnalysis(true); scrollToY(y); }
+        if (same || location.hash !== '#analysis') return;   // 沒有變動就不重畫
+        // 有變動：只更新數字和圖表，直接顯示最後的樣子，不重跑動畫
+        const n = heroNumbers(S.who);
+        const big = document.getElementById('heroBig');
+        if (big) {
+          countUp(big, S.shown.big, n.big);
+          countUp(document.getElementById('heroInc'), S.shown.income, n.income);
+          countUp(document.getElementById('heroExp'), S.shown.expense, n.expense);
+          S.shown = { who: S.who, big: n.big, income: n.income, expense: n.expense };
+        }
+        const y = SC.scrollTop; drawAnaBody(true, true); scrollToY(y);
       }).catch(() => {});
     }
   }
@@ -1063,7 +1083,7 @@
     html += '<div id="anaBody"></div><div id="anaNotes"></div>';
     if (quiet) { const keep = S.nextAnim; S.nextAnim = null; mount(html); S.nextAnim = keep; } else mount(html);
     if (!quiet) afterMonthDraw(n); else S.shown = { who: S.who, big: n.big, income: n.income, expense: n.expense };
-    drawAnaBody(true);
+    drawAnaBody(true, quiet);
     drawReportNotes();
     bindMonthBar(() => renderAnalysis());
     bindHero(() => drawAnaBody());
@@ -1077,15 +1097,16 @@
   }
 
   /** 圖表＋分類列表（切換篩選、支出收入時只重畫這一塊） */
-  function drawAnaBody(noFade) {
+  /**
+   * noFade：不要整塊淡入（換月份時外面已經淡入）
+   * quiet：背景更新，圖表直接顯示最後的樣子，不重跑動畫
+   */
+  function drawAnaBody(noFade, quiet) {
     const box = document.getElementById('anaBody');
     if (!box) return;
     const d = anaData();
     const label = d.out ? '總支出' : '總收入';
-    if (!d.total) {
-      box.innerHTML = '<div class="card"><div class="state" style="padding:40px 0">這個月沒有' + (d.out ? '支出' : '收入') + '</div></div>';
-      return;
-    }
+    const empty = !d.total;
     // 圓餅圖：每一段是一條圓弧，先畫成 0，下一幀再長到實際長度（CSS 會補動畫）
     const R = 70, C = 2 * Math.PI * R;
     const top = d.groups.slice(0, 7);
@@ -1097,10 +1118,13 @@
       offset += len;
       return seg;
     }).join('');
-    const pie = '<svg class="donut" width="210" height="210" viewBox="0 0 200 200"><circle r="' + R + '" cx="100" cy="100" fill="none" stroke="#f1f1f1" stroke-width="30"/>' + arcs +
+    // 中間的總額從上次顯示的數字滾過去（第一次從 0 開始），跟圓弧一起長
+    const startTotal = quiet ? d.total : (S.anaShownTotal != null && S.anaShownMode === S.anaMode ? S.anaShownTotal : 0);
+    const pie = '<svg class="donut" width="210" height="210" viewBox="0 0 200 200"><circle r="' + R + '" cx="100" cy="100" fill="none" stroke="#efefef" stroke-width="30"/>' + arcs +
       '<text x="100" y="90" text-anchor="middle" font-size="12" fill="#6b6b6b">' + label + '</text>' +
-      '<text x="100" y="116" text-anchor="middle" font-size="22" font-weight="700" fill="#141414">' + money(d.total) + '</text></svg>' +
-      '<div class="pie-legend">' + top.slice(0, 4).map((g, i) => '<span><i style="background:' + PIE_COLORS[i] + '"></i>' + esc(g.name) + ' ' + Math.round(g.amt / d.total * 100) + '%</span>').join('') + '</div>';
+      '<text id="anaTotal" x="100" y="116" text-anchor="middle" font-size="22" font-weight="700" fill="' + (empty ? '#b5b5b5' : '#141414') + '">' + money(startTotal) + '</text></svg>' +
+      '<div class="pie-legend">' + (empty ? '<span>這個月還沒有' + (d.out ? '支出' : '收入') + '</span>'
+        : top.slice(0, 4).map((g, i) => '<span><i style="background:' + PIE_COLORS[i] + '"></i>' + esc(g.name) + ' ' + Math.round(g.amt / d.total * 100) + '%</span>').join('')) + '</div>';
 
     // 每日長條圖
     const max = Math.max.apply(null, d.days) || 1;
@@ -1113,7 +1137,7 @@
     }).join('');
     const ticks = [1, 5, 10, 15, 20, 25, d.days.length].map(dd => '<text x="' + ((dd - 0.5) * bw) + '" y="' + (H + 14) + '" text-anchor="middle" font-size="9" fill="#8a8a8a">' + dd + '</text>').join('');
     const peak = d.days.indexOf(max);
-    const barSvg = '<div class="bar-cap"><span class="muted">每日' + (d.out ? '支出' : '收入') + '</span><span class="muted">最多 ' + (peak + 1) + ' 號 ' + money(max) + '</span></div>' +
+    const barSvg = '<div class="bar-cap"><span class="muted">每日' + (d.out ? '支出' : '收入') + '</span><span class="muted">' + (empty ? '還沒有紀錄' : '最多 ' + (peak + 1) + ' 號 ' + money(max)) + '</span></div>' +
       '<svg class="bars" viewBox="0 0 ' + W + ' ' + (H + 18) + '" preserveAspectRatio="none">' +
       '<line x1="0" y1="' + H + '" x2="' + W + '" y2="' + H + '" stroke="#e6e6e6"/>' + bars + ticks + '</svg>';
 
@@ -1121,7 +1145,7 @@
       '<div class="dots"><i class="' + (S.anaPage === 0 ? 'on' : '') + '"></i><i class="' + (S.anaPage === 1 ? 'on' : '') + '"></i></div></div>';
 
     // 分類列表：點開看這一類的每一筆
-    html += '<div class="card cgl">' + d.groups.map((g, i) =>
+    html += empty ? '<div class="card"><div class="muted" style="text-align:center;padding:18px 0">記了之後，這裡會依分類列出每一筆</div></div>' : '<div class="card cgl">' + d.groups.map((g, i) =>
       '<div class="cg"><button class="cg-h" data-cg="' + i + '"><i class="dot" style="background:' + PIE_COLORS[Math.min(i, PIE_COLORS.length - 1)] + '"></i>' +
       '<span class="cg-n">' + esc(g.name) + ' <small>' + g.rows.length + ' 筆</small></span><span class="pct">' + Math.round(g.amt / d.total * 100) + '%</span>' +
       '<b class="num">' + (d.out ? '-' : '+') + money(g.amt) + '</b><i class="chev-d"></i></button>' +
@@ -1131,13 +1155,25 @@
       '</div></div></div>').join('') + '</div>';
 
     box.innerHTML = html;
-    if (ANIM_ON && !noFade) { box.classList.remove('fade-in'); void box.offsetWidth; box.classList.add('fade-in'); }
+    if (ANIM_ON && !noFade && !quiet) { box.classList.remove('fade-in'); void box.offsetWidth; box.classList.add('fade-in'); }
+    S.anaShownTotal = d.total;
+    S.anaShownMode = S.anaMode;
 
-    // 下一幀才把圓弧、長條長出來，CSS 的 transition 就會跑動畫
-    requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (quiet || !ANIM_ON) {
+      // 背景更新：直接畫成最後的樣子
+      box.classList.add('no-anim');
       box.querySelectorAll('.arc').forEach(a => a.setAttribute('stroke-dasharray', a.dataset.len + ' ' + C));
       box.querySelectorAll('.dbar').forEach(b => b.classList.add('grow'));
-    }));
+      document.getElementById('anaTotal').textContent = money(d.total);
+      requestAnimationFrame(() => box.classList.remove('no-anim'));
+    } else {
+      // 下一幀才把圓弧、長條長出來，CSS 的 transition 就會跑動畫；中間總額同時滾動
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        box.querySelectorAll('.arc').forEach(a => a.setAttribute('stroke-dasharray', a.dataset.len + ' ' + C));
+        box.querySelectorAll('.dbar').forEach(b => b.classList.add('grow'));
+        countUp(document.getElementById('anaTotal'), startTotal, d.total, 800);
+      }));
+    }
 
     // 圖表左右滑：用捲動對齊，停下來時更新下面的小圓點
     const track = document.getElementById('carTrack');

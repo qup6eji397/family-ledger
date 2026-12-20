@@ -444,3 +444,6 @@ input[type="search"]::-webkit-search-results-button { -webkit-appearance: none; 
 .lst .li-row:has(.sw), .lst .li-row:has(.mini) { grid-template-columns: 22px 6.5em 1fr; }
 .lst .li-row:has(.li-ic) > .sw,
 .lst .li-row:has(.li-ic) > .mini { grid-column: 3; justify-self: start; }
+
+/* 背景更新圖表時不跑動畫 */
+.no-anim .arc, .no-anim .dbar { transition: none !important; }
