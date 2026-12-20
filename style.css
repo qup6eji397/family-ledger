@@ -115,3 +115,37 @@ main { max-width: 480px; margin: 0 auto; padding: 14px 14px 24px; }
 .state { text-align: center; padding: 60px 20px; color: var(--sub); }
 .toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); background: rgba(20,20,20,.88);
   color: #fff; padding: 9px 16px; border-radius: 18px; font-size: 14px; z-index: 30; }
+
+/* ---------- 共用小元件 ---------- */
+.sec { font-size: 14px; font-weight: 700; margin-bottom: 6px; }
+.legend .li.two { grid-template-columns: 1fr auto; }
+.hero .lv { font-size: 12px; font-weight: 700; background: var(--ink); color: #fff; padding: 2px 9px;
+  border-radius: 10px; margin-left: 8px; vertical-align: 10px; }
+/* 進度條：底色淡灰，填滿用黑色；em 是 3、6 個月的刻度 */
+.bar { position: relative; height: 8px; background: rgba(255,255,255,.7); border-radius: 4px; margin: 6px 0 4px; }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ink); border-radius: 4px; }
+.bar em { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--ink); opacity: .5; }
+.bar.thin { height: 6px; background: #ececec; }
+.goal { display: block; width: 100%; text-align: left; padding: 12px 0 8px; border-top: 1px solid var(--line); }
+.btn:disabled { opacity: .4; }
+
+/* ---------- 我的 ---------- */
+.avatar { width: 44px; height: 44px; border-radius: 50%; background: var(--accent); display: inline-flex;
+  align-items: center; justify-content: center; font-weight: 700; font-size: 18px; margin-right: 12px; }
+.week { display: grid; grid-template-columns: 44px repeat(7, 1fr); align-items: end; margin-top: 10px; }
+.week .wn { font-size: 14px; font-weight: 600; padding-bottom: 5px; }
+.week .wd { text-align: center; }
+.week .wd small { display: block; font-size: 10px; color: var(--sub); margin-bottom: 3px; }
+.week .wd i { display: inline-flex; width: 26px; height: 26px; border-radius: 50%; background: #eee;
+  align-items: center; justify-content: center; font-style: normal; font-size: 13px; }
+.week .wd i.ok { background: var(--ink); color: #fff; }
+.week .wd i.fu { background: #f6f6f6; }
+.sw { display: inline-flex; gap: 10px; }
+.swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #ddd; }
+.swatch.on { box-shadow: 0 0 0 2px var(--ink); }
+.mini { display: inline-flex; background: #f1f1f1; border-radius: 10px; padding: 2px; }
+.mini button { padding: 4px 11px; border-radius: 8px; font-size: 13px; }
+.mini button.on { background: var(--ink); color: #fff; }
+.legend .li.help, .li.help { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.li.help code { font-family: inherit; background: #f1f1f1; padding: 2px 8px; border-radius: 6px; font-weight: 600; white-space: nowrap; }
+.li.help .muted { text-align: right; font-size: 13px; }
