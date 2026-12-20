@@ -177,15 +177,16 @@
   }
 
   /** 數字從舊值滾動到新值（結餘、收入、支出） */
-  function countUp(el, from, to, dur) {
+  function countUp(el, from, to, dur, fmt) {
     if (!el) return;
-    if (!ANIM_ON || from === to || from == null) { el.textContent = money(to); return; }
+    fmt = fmt || money;                            // 預設顯示成金額，也可以傳別的格式（例如百分比）
+    if (!ANIM_ON || from === to || from == null) { el.textContent = fmt(to); return; }
     const t0 = performance.now();
     dur = dur || 450;
     const step = now => {
       const p = Math.min((now - t0) / dur, 1);
       const e = 1 - Math.pow(1 - p, 3);          // easeOutCubic
-      el.textContent = money(Math.round(from + (to - from) * e));
+      el.textContent = fmt(Math.round(from + (to - from) * e));
       if (p < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -1246,41 +1247,117 @@
     }
     const d = S.savings = data;
     const m = d.runway;
-    const pct = Math.min(m == null ? 0 : m / 12, 1) * 100;   // 進度條以 12 個月為滿
+    const diff = d.prevTotal != null ? d.total - d.prevTotal : null;
 
-    let html = '<div class="hero"><div class="label">萬一沒有收入，可以撐</div>' +
-      '<div class="big num">' + (m == null ? '—' : m) + '<small style="font-size:18px;margin-left:6px">個月</small>' +
-      '<span class="lv">' + esc(d.level) + '</span></div>' +
-      '<div class="bar"><i style="width:' + pct + '%"></i><em style="left:25%"></em><em style="left:50%"></em></div>' +
-      '<div class="foot" style="font-size:12px"><span>3 個月</span><span>6 個月</span><span>12</span></div>' +
-      '<div style="font-size:12px;margin-top:8px">' + (d.hasData ? '存款 ÷ 近 3 個月平均支出 ' + money(d.avg) + '（' + d.updated.slice(5).replace('-', '/') + ' 更新）' : '還沒輸入過存款餘額，按下面「更新餘額」') + '</div></div>';
+    // ① 上方摘要：儲蓄合計＋可以撐幾個月
+    let html = '<div class="hero sv-hero"><div class="sv-top"><div><div class="label">儲蓄合計</div>' +
+      '<div class="big num" id="svTotal">0</div></div>' +
+      '<div class="sv-run"><div class="label">可以撐</div><div class="num"><b>' + (m == null ? '—' : m) + '</b> 個月</div>' +
+      '<span class="lv">' + esc(d.level) + '</span></div></div>' +
+      '<div class="foot" style="font-size:13px"><span>' + (diff == null ? '還沒有上個月的資料' : '比上月 ' + (diff >= 0 ? '+' : '−') + money(Math.abs(diff))) + '</span>' +
+      '<span>還在繳的分期 ' + money(d.instRemain) + '</span></div></div>';
 
-    html += '<div class="card legend">' +
-      '<div class="li two"><span>儲蓄帳戶合計</span><b class="num">' + money(d.total) + '</b></div>' +
-      (d.prevTotal != null ? '<div class="li two"><span>比上個月</span><b class="num">' + (d.total >= d.prevTotal ? '+' : '−') + money(Math.abs(d.total - d.prevTotal)) + '</b></div>' : '') +
-      '<div class="li two"><span>還在繳的分期</span><b class="num">' + money(d.instRemain) + '</b></div></div>';
+    // ② 存錢目標：一張一個目標，跟分析的圖表一樣左右滑
+    const R = 46, C = 2 * Math.PI * R;
+    html += '<div class="card car sv-goals"><div class="row sv-cap"><div class="sec" style="margin:0">存錢目標</div><span class="muted" style="font-size:12px">' +
+      (d.goals.length > 1 ? '左右滑・依順序分配' : '依順序分配') + '</span></div>';
+    if (!d.goals.length) {
+      html += '<button class="sv-empty" id="svNew"><b>＋</b><span>新增第一個存錢目標</span><small class="muted">例如 寶寶基金 100000、緊急預備金 6 個月</small></button></div>';
+    } else {
+      if (S.goalPage == null || S.goalPage >= d.goals.length) S.goalPage = 0;
+      html += '<div class="car-track" id="goalTrack">' + d.goals.map((g, i) => {
+        const p = g.target > 0 ? Math.min(g.got / g.target, 1) : 0;
+        const done = g.target > 0 && g.got >= g.target;
+        const sub = done ? '已存滿' : '還差 ' + money(Math.max(g.target - g.got, 0));
+        return '<div class="car-page"><button class="sv-goal" data-goal="' + i + '">' +
+          '<svg class="ring" width="128" height="128" viewBox="0 0 120 120"><circle r="' + R + '" cx="60" cy="60" fill="none" stroke="#efefef" stroke-width="12"/>' +
+          '<circle class="ring-arc" r="' + R + '" cx="60" cy="60" fill="none" stroke="' + (done ? 'var(--ink)' : 'var(--accent)') + '" stroke-width="12" stroke-linecap="round"' +
+          ' data-len="' + (p * C) + '" stroke-dasharray="0 ' + C + '" transform="rotate(-90 60 60)"/>' +
+          '<text class="ring-pct" x="60" y="67" text-anchor="middle" font-size="22" font-weight="700" fill="#141414" data-p="' + Math.round(p * 100) + '">0%</text></svg>' +
+          '<div class="sv-name">' + esc(g.name) + (done ? ' ✓' : '') + '</div>' +
+          '<div class="num sv-amt">' + money(g.got) + ' / ' + money(g.target) + '</div>' +
+          '<div class="muted sv-sub">' + sub + (g.months ? '・' + g.months + ' 個月支出' : '') + '</div></button></div>';
+      }).join('') + '</div>' +
+        (d.goals.length > 1 ? '<div class="dots">' + d.goals.map((g, i) => '<i class="' + (i === S.goalPage ? 'on' : '') + '"></i>').join('') + '</div>' : '') + '</div>';
+    }
 
-    // 存錢目標
-    html += '<div class="card"><div class="row"><div class="sec" style="margin:0">存錢目標</div><span class="muted" style="font-size:12px">依順序分配</span></div>';
-    if (!d.goals.length) html += '<div class="muted" style="padding:10px 0">還沒有目標</div>';
-    d.goals.forEach((g, i) => {
-      const done = g.target > 0 && g.got >= g.target;
-      html += '<button class="goal" data-goal="' + i + '"><div class="row"><b>' + esc(g.name) + (done ? ' ✓' : '') + '</b>' +
-        '<span class="num" style="font-size:14px">' + money(g.got) + ' / ' + money(g.target) + '</span></div>' +
-        '<div class="bar thin"><i style="width:' + (g.target ? Math.min(g.got / g.target, 1) * 100 : 0) + '%"></i></div>' +
-        (g.months ? '<div class="muted" style="font-size:12px">' + g.months + ' 個月支出</div>' : '') + '</button>';
-    });
-    html += '</div>';
+    // ③ 近 6 個月存款走勢
+    const hist = (d.history || []).filter(h => h.total != null);
+    html += '<div class="card sv-trend"><div class="row"><div class="sec" style="margin:0">近 6 個月存款</div>' +
+      (hist.length > 1 ? '<span class="num sv-delta">' + (hist[hist.length - 1].total - hist[0].total >= 0 ? '+' : '−') + money(Math.abs(hist[hist.length - 1].total - hist[0].total)) + '</span>' : '') + '</div>' +
+      (hist.length > 1 ? trendSvg(d.history) : '<div class="muted" style="text-align:center;padding:26px 0">每個月更新一次餘額，這裡就會畫出走勢</div>') + '</div>';
 
     html += '<div class="btns"><button class="btn dark" id="upd">更新餘額</button>' +
       '<button class="btn" id="addgoal"' + (d.goals.length >= d.maxGoals ? ' disabled style="opacity:.4"' : '') + '>新增目標</button></div>' +
-      '<div class="muted" style="text-align:center;font-size:12px">每月 ' + d.remindDay + ' 號提醒' + esc(d.updater) + '更新</div>';
+      '<div class="muted" style="text-align:center;font-size:12px">' + (d.hasData ? d.updated.slice(5).replace('-', '/') + ' 更新・' : '') + '每月 ' + d.remindDay + ' 號提醒' + esc(d.updater) + '更新</div>';
 
     mount(html);
     document.getElementById('upd').onclick = savUpdateSheet;
     const ag = document.getElementById('addgoal');
     ag.onclick = () => { if (!ag.disabled) goalSheet(null); };
+    const nw = document.getElementById('svNew');
+    if (nw) nw.onclick = () => goalSheet(null);
     app.querySelectorAll('[data-goal]').forEach(b => b.onclick = () => goalSheet(d.goals[Number(b.dataset.goal)], Number(b.dataset.goal)));
+
+    // 動畫：合計數字滾動、圓環長出來、折線從左畫到右（同一頁再次畫時只對現在這張跑）
+    const totalEl = document.getElementById('svTotal');
+    const from = S.svShownTotal != null ? S.svShownTotal : 0;
+    S.svShownTotal = d.total;
+    const ringIn = (page, instant) => {
+      if (!page) return;
+      const arc = page.querySelector('.ring-arc'), pct = page.querySelector('.ring-pct');
+      if (!arc || arc.dataset.done) return;
+      arc.dataset.done = 1;
+      if (instant || !ANIM_ON) { arc.style.transition = 'none'; arc.setAttribute('stroke-dasharray', arc.dataset.len + ' ' + C); pct.textContent = pct.dataset.p + '%'; return; }
+      arc.setAttribute('stroke-dasharray', arc.dataset.len + ' ' + C);
+      countUp(pct, 0, Number(pct.dataset.p), 800, v => v + '%');
+    };
+    const track = document.getElementById('goalTrack');
+    const pages = track ? track.querySelectorAll('.car-page') : [];
+    if (track) track.scrollLeft = S.goalPage * track.clientWidth;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (ANIM_ON) countUp(totalEl, from, d.total, 800); else totalEl.textContent = money(d.total);
+      ringIn(pages[S.goalPage]);
+      const line = app.querySelector('.tr-line');
+      if (line) line.classList.add('draw');
+      app.querySelectorAll('.tr-area, .tr-dot').forEach(x => x.classList.add('show'));
+    }));
+
+    // 目標卡左右滑：停下來時更新小圓點，滑到的那張才跑圓環動畫
+    if (track) {
+      const dots = app.querySelectorAll('.sv-goals .dots i');
+      let t = null;
+      track.addEventListener('scroll', () => {
+        clearTimeout(t);
+        t = setTimeout(() => {
+          S.goalPage = Math.round(track.scrollLeft / track.clientWidth);
+          dots.forEach((x, i) => x.classList.toggle('on', i === S.goalPage));
+          ringIn(pages[S.goalPage]);
+        }, 60);
+      }, { passive: true });
+      dots.forEach((x, i) => x.onclick = () => track.scrollTo({ left: i * track.clientWidth, behavior: 'smooth' }));
+    }
+  }
+
+  /** 存款走勢折線圖：沒資料的月份不畫點，線從第一個有資料的月份開始 */
+  function trendSvg(history) {
+    const W = 300, H = 120, padX = 14, top = 14;
+    const vals = history.map(h => h.total).filter(v => v != null);
+    let lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    if (hi === lo) { hi += 1; lo -= 1; }
+    const span = hi - lo;
+    lo -= span * 0.15;   // 上下留一點空間，線不要貼邊
+    const x = i => padX + i * (W - padX * 2) / (history.length - 1);
+    const y = v => top + (H - top) * (1 - (v - lo) / (hi + span * 0.1 - lo));
+    const pts = history.map((h, i) => h.total == null ? null : [x(i), y(h.total)]).filter(Boolean);
+    const path = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+    const area = path + ' L' + pts[pts.length - 1][0].toFixed(1) + ' ' + H + ' L' + pts[0][0].toFixed(1) + ' ' + H + ' Z';
+    const labels = history.map((h, i) => '<text x="' + x(i) + '" y="' + (H + 16) + '" text-anchor="middle" font-size="10" fill="#8a8a8a">' + Number(h.ym.slice(5)) + '月</text>').join('');
+    const dots = pts.map((p, i) => '<circle class="tr-dot" cx="' + p[0] + '" cy="' + p[1] + '" r="' + (i === pts.length - 1 ? 4.5 : 3) + '" fill="' + (i === pts.length - 1 ? 'var(--ink)' : '#fff') + '" stroke="var(--ink)" stroke-width="1.5" style="transition-delay:' + (200 + i * 90) + 'ms"/>').join('');
+    return '<svg class="trend" viewBox="0 0 ' + W + ' ' + (H + 22) + '">' +
+      '<line x1="0" y1="' + H + '" x2="' + W + '" y2="' + H + '" stroke="#e6e6e6"/>' +
+      '<path class="tr-area" d="' + area + '" fill="var(--accent)"/>' +
+      '<path class="tr-line" d="' + path + '" fill="none" stroke="var(--ink)" stroke-width="2" pathLength="1"/>' + dots + labels + '</svg>';
   }
 
   /** 更新餘額：每個儲蓄帳戶一個輸入框，空白的不動 */

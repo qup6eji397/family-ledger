@@ -447,3 +447,31 @@ input[type="search"]::-webkit-search-results-button { -webkit-appearance: none; 
 
 /* 背景更新圖表時不跑動畫 */
 .no-anim .arc, .no-anim .dbar { transition: none !important; }
+
+/* ---------- 存款頁（B 版）：摘要、可以左右滑的目標卡、六個月走勢 ---------- */
+.sv-hero .sv-top { display: flex; justify-content: space-between; align-items: flex-start; }
+.sv-hero .big { margin: 4px 0 12px; }
+.sv-run { text-align: right; }
+.sv-run .label { font-size: 13px; font-weight: 600; }
+.sv-run .num { font-size: 14px; margin: 4px 0 6px; }
+.sv-run .num b { font-size: 26px; }
+.sv-run .lv { display: inline-block; }
+.sv-goals { padding-bottom: 12px; }
+.sv-cap { padding: 0 16px 4px; }
+.sv-goals .car-page { min-height: 0; }
+.sv-goal { display: flex; flex-direction: column; align-items: center; width: 100%; padding: 8px 0 4px; text-align: center; }
+.sv-name { font-size: 17px; font-weight: 700; margin-top: 8px; }
+.sv-amt { font-size: 15px; margin-top: 4px; }
+.sv-sub { font-size: 12px; margin-top: 3px; }
+.ring-arc { transition: stroke-dasharray .8s var(--ease); }
+.sv-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; width: calc(100% - 32px); margin: 8px 16px 0; padding: 26px 0; border: 1.5px dashed #d6d6d6; border-radius: 14px; }
+.sv-empty b { font-size: 24px; }
+.sv-delta { font-size: 14px; color: #2f7a4f; }
+.trend { width: 100%; height: auto; margin-top: 10px; overflow: visible; }
+.tr-line { stroke-dasharray: 1; stroke-dashoffset: 1; }
+.tr-line.draw { stroke-dashoffset: 0; transition: stroke-dashoffset 1s var(--ease); }
+.tr-area { opacity: 0; }
+.tr-area.show { opacity: .35; transition: opacity .6s .5s; }
+.tr-dot { opacity: 0; }
+.tr-dot.show { opacity: 1; transition: opacity .3s; }
+@media (prefers-reduced-motion: reduce) { .tr-line { stroke-dashoffset: 0; } .tr-area { opacity: .35; } .tr-dot { opacity: 1; } }
