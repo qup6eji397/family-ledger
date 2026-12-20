@@ -507,8 +507,8 @@ input[type="search"]::-webkit-search-results-button { -webkit-appearance: none; 
 
 /* ---------- 內容比畫面短時（例如存款頁）也要能在裡面捲，
  * 不然往下拉會變成拉動 LINE 的視窗，整頁被縮小 ---------- */
-#app { min-height: calc(100% + 1px - 76px - env(safe-area-inset-bottom)); }
-body.form-mode #app { min-height: calc(100% + 1px - 84px - env(safe-area-inset-bottom)); }
+#app { min-height: calc(100% + 4px - 76px - env(safe-area-inset-bottom)); }
+body.form-mode #app { min-height: calc(100% + 4px - 84px - env(safe-area-inset-bottom)); }
 
 /* ---------- 繳費提醒 ---------- */
 .li-v.hot { color: var(--ink); font-weight: 700; }

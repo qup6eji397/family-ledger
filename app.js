@@ -26,6 +26,22 @@
   const app = document.getElementById('app');
   // 內容在 #scroller 裡捲動（不捲整個網頁），LINE 才不會在往下拉時把視窗縮小
   const SC = document.getElementById('scroller') || document.scrollingElement;
+
+  /*
+   * 不讓 LINE 把網頁拉小：
+   * LINE 只有在網頁「捲不動」時才會接手往下拉的手勢（存款頁內容比螢幕短就會這樣）。
+   * 手指一碰到畫面，如果停在最上面就先偷偷往下捲 1px、停在最底就往上 1px，
+   * 這樣不管往哪個方向拉，都是網頁自己在捲，LINE 不會動。
+   * 搭配 CSS：#app 至少比畫面高幾 px，保證一定捲得動。
+   */
+  if (SC && SC.id === 'scroller') {
+    SC.addEventListener('touchstart', () => {
+      const max = SC.scrollHeight - SC.clientHeight;
+      if (max < 2) return;
+      if (SC.scrollTop <= 0) SC.scrollTop = 1;
+      else if (SC.scrollTop >= max) SC.scrollTop = max - 1;
+    }, { passive: true });
+  }
   function scrollToY(y) { SC.scrollTop = y; }
 
   /**
