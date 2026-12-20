@@ -534,3 +534,28 @@ body.form-mode #app { min-height: calc(100% + 4px - 84px - env(safe-area-inset-b
 .tg::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .25s var(--ease); }
 .tg.on { background: var(--ink); }
 .tg.on::after { transform: translateX(18px); }
+
+/* ---------- 分析：按月／按年 ---------- */
+.mp-seg { display: grid; grid-template-columns: 1fr 1fr; background: #f1f1f1; border-radius: 12px; padding: 3px; margin: 4px 0 10px; }
+.mp-seg button { padding: 8px 0; border-radius: 10px; font-size: 15px; color: #666; transition: background .2s, color .2s; }
+.mp-seg button.on { background: #fff; color: var(--ink); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+
+/* ---------- 預算卡片 ---------- */
+.bg-card .row { margin-bottom: 4px; }
+.bg-row { padding: 10px 0; border-top: 1px solid var(--line); }
+.bg-row:first-of-type { border-top: 0; }
+.bg-top { display: flex; justify-content: space-between; font-size: 15px; }
+.bg-top .warn { color: #b7791f; font-weight: 600; }
+.bg-top .over, .bg-bar.over + .bg-sub { color: var(--danger); font-weight: 600; }
+.bg-bar { height: 8px; border-radius: 4px; background: #efefef; margin: 7px 0 5px; overflow: hidden; }
+.bg-bar i { display: block; height: 100%; width: 0; border-radius: 4px; background: var(--accent); transition: width .8s var(--ease); }
+.bg-bar.warn i { background: #e0a23b; }
+.bg-bar.over i { background: var(--danger); }
+.bg-sub { font-size: 12px; }
+.bg-empty { display: flex; justify-content: space-between; align-items: center; width: 100%; font-size: 14px; color: #555; text-align: left; }
+.bg-in { min-height: 60px; }
+
+/* ---------- 自動分類規則 ---------- */
+.rl { transition: opacity .2s, max-height .25s var(--ease); max-height: 80px; overflow: hidden; }
+.rl.gone { opacity: 0; max-height: 0; }
+.rl-del { flex: 0 0 auto; font-size: 13px; color: var(--danger); padding: 6px 10px; border-radius: 12px; background: #f9eaea; }

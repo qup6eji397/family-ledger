@@ -217,7 +217,7 @@
   /** 依網址決定要用哪一種骨架 */
   function skelKind(hash) {
     const h = (hash || '').replace(/^#/, '') || 'detail';
-    if (h.startsWith('edit/') || h.startsWith('inc/') || h.startsWith('me/field') || h.startsWith('me/cat/') || h.startsWith('me/acct/') || h.startsWith('me/bill/')) return 'form';
+    if (h.startsWith('edit/') || h.startsWith('inc/') || h.startsWith('me/field') || h.startsWith('me/cat/') || h.startsWith('me/acct/') || h.startsWith('me/bill/') || h === 'me/budget') return 'form';
     if (h.startsWith('me/')) return 'list';
     return ['detail', 'analysis', 'savings', 'me'].indexOf(h) >= 0 ? h : 'detail';
   }
@@ -308,8 +308,9 @@
    * 月份選擇器（明細、分析共用）
    * 點標題展開：上面切年份，下面 12 個月；明細頁右邊多一個搜尋鈕
    * ========================================================== */
-  function monthBar(withSearch) {
+  function monthBar(withSearch, allowYear) {
     const [y, mm] = S.ym.split('-');
+    const yr = allowYear && S.anaYear;
     S.pickYear = S.pickYear || Number(y);
     const now = thisMonth();
     let months = '';
@@ -318,15 +319,24 @@
       months += '<button class="mo' + (ym === S.ym ? ' on' : '') + '" data-ym="' + ym + '"' + (ym > now ? ' disabled' : '') + '>' + m + ' 月</button>';
     }
     return '<div class="card mp">' +
-      '<div class="mp-head"><button class="mp-title" id="mpToggle">' + y + ' 年 ' + Number(mm) + ' 月<i class="chev-d"></i></button>' +
+      '<div class="mp-head"><button class="mp-title" id="mpToggle">' + (yr ? S.anaY + ' 年' : y + ' 年 ' + Number(mm) + ' 月') + '<i class="chev-d"></i></button>' +
       (withSearch ? '<button class="icon-btn" id="srToggle" aria-label="搜尋"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>' : '') +
       '</div>' +
-      '<div class="acc" id="mpAcc"><div><div class="mp-year"><button data-y="-1" aria-label="前一年">‹</button><b>' + S.pickYear + '</b>' +
-      '<button data-y="1" aria-label="下一年"' + (S.pickYear >= Number(now.slice(0, 4)) ? ' disabled' : '') + '>›</button></div>' +
-      '<div class="mo-grid">' + months + '</div></div></div>' +
+      '<div class="acc" id="mpAcc"><div>' +
+      (allowYear ? '<div class="mp-seg"><button data-pm="m" class="' + (yr ? '' : 'on') + '">按月</button><button data-pm="y" class="' + (yr ? 'on' : '') + '">按年</button></div>' : '') +
+      (yr ? '<div class="mo-grid">' + yearList().map(v => '<button class="mo' + (v === S.anaY ? ' on' : '') + '" data-yr="' + v + '">' + v + '</button>').join('') + '</div>'
+        : '<div class="mp-year"><button data-y="-1" aria-label="前一年">‹</button><b>' + S.pickYear + '</b>' +
+          '<button data-y="1" aria-label="下一年"' + (S.pickYear >= Number(now.slice(0, 4)) ? ' disabled' : '') + '>›</button></div>' +
+          '<div class="mo-grid">' + months + '</div>') + '</div></div>' +
       (withSearch ? '<div class="acc" id="srAcc"><div><div class="sr-box"><input id="srInput" type="search" placeholder="搜尋品項、分類、帳戶" value="' + esc(S.q || '') + '">' +
         '<button class="link" id="srAll">搜尋全部月份</button></div></div></div>' : '') +
       '</div>';
+  }
+
+  /** 可以選的年份：今年往前 5 年 */
+  function yearList() {
+    const now = Number(thisMonth().slice(0, 4));
+    return [0, 1, 2, 3, 4, 5].map(k => now - 5 + k);
   }
 
   /** 綁定月份選擇器；onChange 在換月份後呼叫 */
@@ -345,12 +355,29 @@
       S.mpOpen = true;                      // 換年份後保持展開
       const card = app.querySelector('.mp');
       const tmp = document.createElement('div');
-      tmp.innerHTML = monthBar(!!document.getElementById('srToggle'));
+      tmp.innerHTML = monthBar(!!document.getElementById('srToggle'), !!app.querySelector('[data-pm]'));
       card.replaceWith(tmp.firstChild);
       bindMonthBar(onChange);
       if (S.bindSearch) S.bindSearch();
     });
-    app.querySelectorAll('.mo').forEach(b => b.onclick = () => {
+    // 分析頁：按月／按年切換、選年份
+    app.querySelectorAll('[data-pm]').forEach(b => b.onclick = () => {
+      const y = b.dataset.pm === 'y';
+      if (y === !!S.anaYear) return;
+      S.anaYear = y;
+      if (y) S.anaY = S.anaY || Number(S.ym.slice(0, 4));
+      S.monthChanged = true;
+      S.mpOpen = y;                       // 換成按年時保持展開，讓人直接選年份
+      onChange();
+    });
+    app.querySelectorAll('[data-yr]').forEach(b => b.onclick = () => {
+      acc.classList.remove('open'); tg.classList.remove('open');
+      if (Number(b.dataset.yr) === S.anaY) return;
+      S.anaY = Number(b.dataset.yr);
+      S.monthChanged = true;
+      setTimeout(onChange, ANIM_ON ? 120 : 0);
+    });
+    app.querySelectorAll('.mo:not([data-yr])').forEach(b => b.onclick = () => {
       if (b.disabled) return;
       acc.classList.remove('open'); tg.classList.remove('open');
       if (b.dataset.ym === S.ym) return;
@@ -364,6 +391,7 @@
    * 明細頁
    * ========================================================== */
   S.monthCache = {};   // 看過的月份暫存，切回來不用再等
+  S.yearCache = {};    // 分析「按年」看過的年份
 
   /**
    * useCache：有這個月的資料就直接畫
@@ -416,12 +444,18 @@
   }
 
   /** 依目前篩選算出結餘卡片要顯示的數字 */
+  /** 分析頁「按年」時用整年的資料，其他時候用這個月 */
+  function anaSrc() {
+    return (S.anaYear && location.hash === '#analysis' && S.yearCache[S.anaY]) || S.month;
+  }
+
   function heroNumbers(who) {
-    const m = S.month;
+    const m = anaSrc();
     const passTx = r => who === 'all' || (who === '共同' ? r.owner === '共同' : (r.owner === who || r.recorder === who));
     const expense = m.records.filter(r => r.counted && passTx(r)).reduce((s, r) => s + r.amount, 0);
     const income = m.incomes.filter(i => who === 'all' || i.owner === who).reduce((s, r) => s + r.amount, 0);
-    const label = who === 'all' ? '本月結餘' : (who === '共同' ? '共同支出' : who + '的結餘');
+    let label = who === 'all' ? '本月結餘' : (who === '共同' ? '共同支出' : who + '的結餘');
+    if (m.year) label = who === 'all' ? m.ym + ' 年結餘' : (who === '共同' ? m.ym + ' 年共同支出' : who + ' ' + m.ym + ' 年結餘');
     const big = who === '共同' ? expense : income - expense;
     return { expense: expense, income: income, label: label, big: big };
   }
@@ -733,6 +767,7 @@
   async function openForm(kind, id) {
     let r = S.month && (kind === 'inc' ? S.month.incomes : S.month.records).find(x => x.id === id);
     if (!r && S.searchAll) r = (kind === 'inc' ? S.searchAll.incomes : S.searchAll.records).find(x => x.id === id);
+    if (!r && S.anaYear && S.yearCache[S.anaY]) r = (kind === 'inc' ? S.yearCache[S.anaY].incomes : S.yearCache[S.anaY].records).find(x => x.id === id);
     if (!r) {
       showSkeleton('form');
       if (kind === 'inc') {
@@ -1089,6 +1124,7 @@
   S.anaPage = 0;         // 圖表停在第幾頁
 
   async function renderAnalysis(useCache) {
+    if (S.anaYear) return renderAnalysisYear();
     if ((!S.month || S.month.ym !== S.ym) && S.monthCache[S.ym]) S.month = S.monthCache[S.ym];
     const hasMonth = useCache !== false && S.month && S.month.ym === S.ym;
     if (!hasMonth) {
@@ -1128,9 +1164,28 @@
     }
   }
 
+  /** 按年：有快取先畫，同時背景重抓，有變動再悄悄更新 */
+  async function renderAnalysisYear() {
+    const y = S.anaY;
+    const cached = S.yearCache[y];
+    if (!cached) {
+      if (app.querySelector('.hero') && !app.classList.contains('skel')) app.classList.add('loading'); else showSkeleton('analysis');
+      try { S.yearCache[y] = await api('year', { y: y }); } catch (e) { app.classList.remove('loading'); return toast(e.message); }
+      if (!S.anaYear || S.anaY !== y || location.hash !== '#analysis') return;
+      return drawAnalysis();
+    }
+    drawAnalysis();
+    api('year', { y: y }).then(d => {
+      const same = JSON.stringify(d) === JSON.stringify(S.yearCache[y]);
+      S.yearCache[y] = d;
+      if (same || !S.anaYear || S.anaY !== y || location.hash !== '#analysis') return;
+      const yy = SC.scrollTop; drawAnalysis(true); scrollToY(yy);
+    }).catch(() => {});
+  }
+
   /** 依目前篩選、支出或收入，整理出這個月的分組資料 */
   function anaData() {
-    const m = S.month, who = S.who, out = S.anaMode === 'out';
+    const m = anaSrc(), who = S.who, out = S.anaMode === 'out';
     const list = out
       ? m.records.filter(r => r.counted && (who === 'all' || (who === '共同' ? r.owner === '共同' : (r.owner === who || r.recorder === who))))
       : m.incomes.filter(i => who === 'all' || i.owner === who);
@@ -1144,7 +1199,12 @@
     const arr = Object.values(groups).sort((a, b) => b.amt - a.amt);
     arr.forEach(g => g.rows.sort((a, b) => (a.date < b.date ? 1 : -1)));
     const total = arr.reduce((s, g) => s + g.amt, 0);
-    // 每天的金額（長條圖用）
+    // 長條圖：按月看是每天，按年看是每個月
+    if (m.year) {
+      const months = new Array(12).fill(0);
+      list.forEach(r => { months[Number(r.date.slice(5, 7)) - 1] += r.amount; });
+      return { out: out, groups: arr, total: total, days: months, year: true };
+    }
     const [y, mm] = S.ym.split('-').map(Number);
     const days = new Array(new Date(y, mm, 0).getDate()).fill(0);
     list.forEach(r => { days[Number(r.date.slice(8, 10)) - 1] += r.amount; });
@@ -1154,7 +1214,7 @@
   function drawAnalysis(quiet) {
     const n = heroNumbers(S.who);
     const out = S.anaMode === 'out';
-    let html = monthBar(false);
+    let html = monthBar(false, true);
     html += heroHtml(n);
     html += '<div class="seg2 wide" id="anaSeg"><button data-mode="out" class="' + (out ? 'on' : '') + '">支出</button>' +
       '<button data-mode="in" class="' + (out ? '' : 'on') + '">收入</button><i class="seg-pill"></i></div>';
@@ -1162,7 +1222,7 @@
     if (quiet) { const keep = S.nextAnim; S.nextAnim = null; mount(html); S.nextAnim = keep; } else mount(html);
     if (!quiet) afterMonthDraw(n); else S.shown = { who: S.who, big: n.big, income: n.income, expense: n.expense };
     drawAnaBody(true, quiet);
-    drawReportNotes();
+    if (S.anaYear) document.getElementById('anaNotes').innerHTML = ''; else drawReportNotes();
     bindMonthBar(() => renderAnalysis());
     bindHero(() => drawAnaBody());
     const seg = document.getElementById('anaSeg');
@@ -1208,20 +1268,23 @@
     const max = Math.max.apply(null, d.days) || 1;
     const W = 300, H = 150, bw = W / d.days.length;
     const today = new Date().toISOString().slice(0, 10);
+    const src = anaSrc();
+    const isNow = i => d.year ? (src.ym + '-' + String(i + 1).padStart(2, '0')) === thisMonth() : (S.ym + '-' + String(i + 1).padStart(2, '0')) === today;
     const bars = d.days.map((v, i) => {
       const h = v / max * (H - 18);
-      const iso = S.ym + '-' + String(i + 1).padStart(2, '0');
-      return '<rect class="dbar" x="' + (i * bw + bw * 0.18) + '" y="' + (H - h) + '" width="' + (bw * 0.64) + '" height="' + Math.max(h, v ? 2 : 0) + '" rx="2" fill="' + (iso === today ? 'var(--ink)' : 'var(--accent)') + '" style="transition-delay:' + (i * 12) + 'ms"/>';
+      return '<rect class="dbar" x="' + (i * bw + bw * (d.year ? 0.2 : 0.18)) + '" y="' + (H - h) + '" width="' + (bw * (d.year ? 0.6 : 0.64)) + '" height="' + Math.max(h, v ? 2 : 0) + '" rx="' + (d.year ? 4 : 2) + '" fill="' + (isNow(i) ? 'var(--ink)' : 'var(--accent)') + '" style="transition-delay:' + (i * (d.year ? 30 : 12)) + 'ms"/>';
     }).join('');
-    const ticks = [1, 5, 10, 15, 20, 25, d.days.length].map(dd => '<text x="' + ((dd - 0.5) * bw) + '" y="' + (H + 14) + '" text-anchor="middle" font-size="9" fill="#8a8a8a">' + dd + '</text>').join('');
+    const tickList = d.year ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] : [1, 5, 10, 15, 20, 25, d.days.length];
+    const ticks = tickList.map(dd => '<text x="' + ((dd - 0.5) * bw) + '" y="' + (H + 14) + '" text-anchor="middle" font-size="9" fill="#8a8a8a">' + dd + (d.year ? '月' : '') + '</text>').join('');
     const peak = d.days.indexOf(max);
-    const barSvg = '<div class="bar-cap"><span class="muted">每日' + (d.out ? '支出' : '收入') + '</span><span class="muted">' + (empty ? '還沒有紀錄' : '最多 ' + (peak + 1) + ' 號 ' + money(max)) + '</span></div>' +
+    const barSvg = '<div class="bar-cap"><span class="muted">' + (d.year ? '每月' : '每日') + (d.out ? '支出' : '收入') + '</span><span class="muted">' + (empty ? '還沒有紀錄' : '最多 ' + (peak + 1) + (d.year ? ' 月 ' : ' 號 ') + money(max)) + '</span></div>' +
       '<svg class="bars" viewBox="0 0 ' + W + ' ' + (H + 18) + '" preserveAspectRatio="none">' +
       '<line x1="0" y1="' + H + '" x2="' + W + '" y2="' + H + '" stroke="#e6e6e6"/>' + bars + ticks + '</svg>';
 
     let html = '<div class="card car"><div class="car-track" id="carTrack"><div class="car-page">' + pie + '</div><div class="car-page">' + barSvg + '</div></div>' +
       '<div class="dots"><i class="' + (S.anaPage === 0 ? 'on' : '') + '"></i><i class="' + (S.anaPage === 1 ? 'on' : '') + '"></i></div></div>';
 
+    if (!d.year && d.out) html += budgetCardHtml();
     // 分類列表：點開看這一類的每一筆
     html += empty ? '<div class="card"><div class="muted" style="text-align:center;padding:18px 0">記了之後，這裡會依分類列出每一筆</div></div>' : '<div class="card cgl">' + d.groups.map((g, i) =>
       '<div class="cg"><button class="cg-h" data-cg="' + i + '"><i class="dot" style="background:' + PIE_COLORS[Math.min(i, PIE_COLORS.length - 1)] + '"></i>' +
@@ -1272,6 +1335,36 @@
       b.nextElementSibling.classList.toggle('open');
     });
     box.querySelectorAll('.cg-r').forEach(b => b.onclick = () => openFormFrom('analysis', b.dataset.kind, b.dataset.id));
+    const bg = document.getElementById('bgGo');
+    if (bg) bg.onclick = () => go('me/budget');
+    if (ANIM_ON && !quiet) requestAnimationFrame(() => requestAnimationFrame(() => box.querySelectorAll('.bg-bar i').forEach(x => { x.style.width = x.dataset.w; })));
+    else box.querySelectorAll('.bg-bar i').forEach(x => { x.style.width = x.dataset.w; });
+  }
+
+  /**
+   * 預算卡片：這個月總預算和各分類預算用了多少（兩個人合計）
+   * 用這個月的明細直接算，不用另外等 Apps Script
+   */
+  function budgetCardHtml() {
+    const B = S.budgets && S.budgets.settings;
+    const cats = B ? Object.keys(B.cats) : [];
+    if (!B || (!B.total && !cats.length)) {
+      return '<button class="card bg-empty" id="bgGo"><span>設定每月預算，快超過時會提醒你</span><span class="chev">›</span></button>';
+    }
+    const spent = { _all: 0 };
+    S.month.records.filter(r => r.counted).forEach(r => { spent._all += r.amount; spent[r.category || '其他'] = (spent[r.category || '其他'] || 0) + r.amount; });
+    const row = (name, budget, used) => {
+      const pct = Math.round(used / budget * 100);
+      const left = budget - used;
+      return '<div class="bg-row"><div class="bg-top"><span>' + esc(name) + '</span><span class="' + (left < 0 ? 'over' : pct >= 80 ? 'warn' : 'muted') + '">' +
+        (left < 0 ? '超過 ' + money(-left) : '剩 ' + money(left)) + '</span></div>' +
+        '<div class="bg-bar' + (left < 0 ? ' over' : pct >= 80 ? ' warn' : '') + '"><i data-w="' + Math.min(pct, 100) + '%"></i></div>' +
+        '<div class="bg-sub muted">' + money(used) + ' / ' + money(budget) + '・' + pct + '%</div></div>';
+    };
+    let h = '<div class="card bg-card"><div class="row"><div class="sec" style="margin:0">' + Number(S.ym.slice(5)) + ' 月預算</div><button class="link" id="bgGo">設定 ›</button></div>';
+    if (B.total) h += row('全部', B.total, spent._all);
+    cats.map(c => ({ c: c, p: (spent[c] || 0) / B.cats[c] })).sort((a, b) => b.p - a.p).forEach(x => { h += row(x.c, B.cats[x.c], spent[x.c] || 0); });
+    return h + '</div>';
   }
 
   /** 月報摘要：存下幾 %、比上個月、誰付的、爸媽的載具 */
@@ -1500,6 +1593,8 @@
     bell: '<path d="M6.5 15.5V11a5.5 5.5 0 0 1 11 0v4.5l1.8 2H4.7zM10 20h4"/>',
     code: '<path d="M4.5 5.5v13M7.5 5.5v13M11 5.5v13M14 5.5v13M17 5.5v13M19.5 5.5v13"/>',
     pay: '<circle cx="12" cy="12" r="8.5"/><path d="M14.5 9.3c-.4-.8-1.4-1.3-2.5-1.3-1.5 0-2.5.8-2.5 1.9 0 2.6 5 1.3 5 4.1 0 1.1-1.1 2-2.5 2-1.2 0-2.2-.6-2.6-1.4M12 6.5v1.5M12 16v1.5"/>',
+    budget: '<circle cx="12" cy="12" r="8.5"/><path d="M12 12V3.5M12 12l6 6"/>',
+    rule: '<path d="M4 7h9M4 12h6M4 17h9"/><path d="M15 9.5l3 2.5-3 2.5"/>',
     bill: '<path d="M6 3.5h12v17l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4z"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/>',
     help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.9.6c0 1.6-2.5 2-2.5 3.6M12 16.6h.01"/>'
   };
@@ -1526,6 +1621,8 @@
     html += '<div class="grp-t">記帳設定</div><div class="card lst">' +
       '<button class="li-row" data-go="me/cats">' + ic('cat') + '<span>管理分類</span><span class="li-v">' + d.categories + ' 個</span><span class="chev">›</span></button>' +
       '<button class="li-row" data-go="me/accts">' + ic('acct') + '<span>管理帳戶</span><span class="li-v">' + d.accounts + ' 個</span><span class="chev">›</span></button>' +
+      '<button class="li-row" data-go="me/budget">' + ic('budget') + '<span>每月預算</span><span class="li-v">' + budgetLabel() + '</span><span class="chev">›</span></button>' +
+      '<button class="li-row" data-go="me/rules">' + ic('rule') + '<span>自動分類規則</span><span class="li-v">' + (S.rules ? (S.rules.list.length ? S.rules.list.length + ' 條' : '還沒設定') : '') + '</span><span class="chev">›</span></button>' +
       '<button class="li-row" data-go="me/bills">' + ic('bill') + '<span>繳費提醒</span><span class="li-v' + (d.bills && d.bills.soon ? ' hot' : '') + '">' +
       (!d.bills || !d.bills.count ? '還沒設定' : d.bills.soon ? d.bills.soon + ' 筆快到期' : d.bills.count + ' 筆') + '</span><span class="chev">›</span></button></div>';
 
@@ -1598,6 +1695,8 @@
     if (p1 === 'field') return renderField(p2);
     if (p1 === 'help') return renderHelp();
     if (p1 === 'bills') return renderBills();
+    if (p1 === 'budget') return renderBudget();
+    if (p1 === 'rules') return renderRules();
     if (p1 === 'bill') return renderBillEdit(p2);
     go('me');
   }
@@ -1947,6 +2046,103 @@
     }
   }
 
+  /* ==========================================================
+   * 每月預算：總預算＋各分類預算，空白表示不設定
+   * ========================================================== */
+  function budgetLabel() {
+    const B = S.budgets && S.budgets.settings;
+    if (!B) return '';
+    const n = Object.keys(B.cats).length;
+    if (!B.total && !n) return '還沒設定';
+    return B.total ? money(B.total) + (n ? '・' + n + ' 類' : '') : n + ' 個分類';
+  }
+
+  async function renderBudget() {
+    if (!S.budgets) {
+      showSkeleton('form');
+      try { S.budgets = await api('budgets'); } catch (e) { return showState(e.message); }
+    }
+    const B = S.budgets;
+    const st = {};
+    B.cats.forEach(c => { st[c.name] = c; });
+    // 一列：左邊名稱（下面小字寫這個月已花多少），右邊輸入金額
+    const inp = (name, val, sub) => '<label class="frow bg-in"><span class="li-2"><span>' + esc(name) + '</span>' + (sub ? '<small class="muted">' + sub + '</small>' : '') + '</span>' +
+      '<span class="amtbox"><input data-bn="' + esc(name) + '" inputmode="numeric" pattern="[0-9]*" placeholder="不設定" value="' + (val || '') + '" style="font-size:17px;width:6em;text-align:right"><span class="muted">元</span></span></label>';
+    let html = '<div class="form"><div class="card f">' + inp('總預算', B.settings.total, B.total ? '這個月已花 ' + money(B.total.spent) : '兩個人每月全部的支出') + '</div>';
+    html += '<div class="grp-t">分類預算</div><div class="card f">' + B.categories.map(c => inp(c, B.settings.cats[c], st[c] ? '這個月已花 ' + money(st[c].spent) : '')).join('') + '</div>';
+    html += '<div class="muted note">每月 1 號重新計算。記帳時如果某個分類或總額用到 8 成以上，記帳卡片上會提醒還剩多少。分析頁也看得到每個預算的進度。</div></div>';
+    html += subBar('儲存', 'save', true);
+    mount(html);
+    const save = document.getElementById('save');
+    const orig = {};
+    app.querySelectorAll('[data-bn]').forEach(x => {
+      orig[x.dataset.bn] = x.value;
+      x.oninput = () => {
+        x.value = x.value.replace(/[^\d]/g, '').slice(0, 8);
+        save.disabled = !Array.from(app.querySelectorAll('[data-bn]')).some(y => y.value !== orig[y.dataset.bn]);
+      };
+    });
+    document.getElementById('back').onclick = () => go('me');
+    save.onclick = async () => {
+      // 只送有改過的欄位
+      const items = Array.from(app.querySelectorAll('[data-bn]')).filter(x => x.value !== orig[x.dataset.bn]).map(x => ({ name: x.dataset.bn, amount: x.value }));
+      save.disabled = true; save.classList.add('busy');
+      try { S.budgets = await api('budgetsave', { items: items }); toast('預算已儲存'); go('me'); }
+      catch (e) { save.classList.remove('busy'); save.disabled = false; toast(e.message); }
+    };
+  }
+
+  /* ==========================================================
+   * 自動分類規則：「品項有 7-11 就分到餐飲」
+   * ========================================================== */
+  async function renderRules() {
+    if (!S.rules) {
+      showSkeleton('list');
+      try { S.rules = await api('rules'); } catch (e) { return showState(e.message); }
+    }
+    const R = S.rules;
+    const nr = S.newRule || (S.newRule = { keyword: '', category: R.categories.indexOf('餐飲') >= 0 ? '餐飲' : (R.categories[0] || '其他') });
+    let html = '<div class="form"><div class="card f"><div class="k" style="padding:14px 0 8px;font-weight:700">新增規則</div>' +
+      '<input id="rkw" class="tin" type="text" maxlength="20" placeholder="品項裡有這些字，例如 7-11、星巴克" value="' + esc(nr.keyword) + '">' +
+      '<button class="frow" data-acc="rcat"><span class="k">就分到</span><span class="v" id="v-rcat">' + esc(nr.category) + '</span><i class="chev-d"></i></button>' +
+      '<div class="acc" id="acc-rcat"><div>' + optGrid(R.categories, nr.category, 'rc') + '</div></div>' +
+      '<button class="btn dark" id="radd" style="width:100%;margin:6px 0 14px" disabled>新增</button></div>';
+    html += '<div class="grp-t">已經設定的規則</div><div class="card lst">' + (R.list.length ? R.list.map(r =>
+      '<div class="li-row rl"><span class="li-2"><span>' + esc(r.keyword) + '</span><small class="muted">→ ' + esc(r.category) + (r.by ? '・' + esc(r.by) + '設的' : '') + '</small></span>' +
+      '<button class="rl-del" data-rdel="' + esc(r.keyword) + '">刪除</button></div>').join('')
+      : '<div class="muted" style="padding:16px 0;text-align:center">還沒有規則</div>') + '</div>';
+    html += '<div class="muted note">記帳和載具匯入時，品項裡有關鍵字就直接用你設的分類，比內建的判斷優先。在聊天室打「規則 7-11 餐飲」也能新增。</div></div>';
+    html += subBar('', '');
+    mount(html);
+    const kw = document.getElementById('rkw'), add = document.getElementById('radd');
+    const upd = () => { nr.keyword = kw.value; add.disabled = !kw.value.trim(); };
+    kw.oninput = upd; upd();
+    app.querySelectorAll('[data-acc]').forEach(x => x.onclick = () => toggleAcc(x.dataset.acc));
+    app.querySelectorAll('[data-rc]').forEach(x => x.onclick = () => {
+      nr.category = x.dataset.rc;
+      app.querySelectorAll('[data-rc]').forEach(y => y.classList.toggle('on', y === x));
+      document.getElementById('v-rcat').textContent = nr.category;
+      setTimeout(() => toggleAcc(null), ANIM_ON ? 120 : 0);
+    });
+    add.onclick = async () => {
+      add.disabled = true; add.classList.add('busy');
+      const k = kw.value.trim();
+      try {
+        S.rules = await api('rulesave', { keyword: k, category: nr.category });
+        toast('以後「' + k + '」都會分到' + nr.category);
+        S.newRule = null; S.nextAnim = null; renderRules();
+      } catch (e) { add.classList.remove('busy'); upd(); toast(e.message); }
+    };
+    // 刪除：先讓那一列收起來，再換成新的清單
+    app.querySelectorAll('[data-rdel]').forEach(x => x.onclick = async () => {
+      const row = x.closest('.rl');
+      row.classList.add('gone');
+      try { S.rules = await api('ruledel', { keyword: x.dataset.rdel }); toast('已刪除規則'); setTimeout(() => { S.nextAnim = null; renderRules(); }, 250); }
+      catch (e) { row.classList.remove('gone'); toast(e.message); }
+    });
+    document.getElementById('back').onclick = () => go('me');
+  }
+
   /* ---------- 單一欄位設定（手機條碼、薪水入帳日） ---------- */
   function renderField(f) {
     const d = S.mine || {};
@@ -2074,6 +2270,8 @@
     api('cats').then(d => { S.cats = d; }).catch(() => {});     // 管理分類
     api('accts').then(d => { S.accts = d; }).catch(() => {});   // 管理帳戶
     api('bills').then(d => { S.bills = d; }).catch(() => {});   // 繳費提醒
+    api('budgets').then(d => { S.budgets = d; if (location.hash === '#analysis' && !S.anaYear && S.month) drawAnaBody(true, true); }).catch(() => {});   // 預算
+    api('rules').then(d => { S.rules = d; }).catch(() => {});   // 自動分類規則
   }
 
   start();
