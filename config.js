@@ -7,6 +7,6 @@
  * 真正的權限檢查在 Apps Script 端（驗證 LINE 身分＋必須是註冊過的使用者）。
  */
 window.APP_CONFIG = {
-  LIFF_ID: '請填入 LIFF ID',
-  API_URL: '請填入 Apps Script 網址'
+  LIFF_ID: '2013297580-KRsUO4d7',
+  API_URL: 'https://script.google.com/macros/s/AKfycbwQ5KCYP9_UboeIPSF5oVpfhyLKIaAXtnI279OI9jbXdvj8dmxBYltL850DzmuGbW7R/exec'
 };
