@@ -17,7 +17,8 @@ html, body { margin: 0; background: var(--bg); color: var(--ink);
   font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif; }
 /* 底部留空間給導覽列；iPhone 底部的橫條區域另外加上去 */
 body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
-button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+/* 按鈕預設沒有內距：iPhone 的按鈕會自帶左右內距，造成跟一般列表對不齊 */
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; margin: 0; -webkit-appearance: none; appearance: none; }
 .num { font-variant-numeric: tabular-nums; }
 
 /* ---------- 版面 ---------- */
@@ -396,3 +397,8 @@ button.li-row:active { background: #fafafa; }
 /* 列表頁底部：← ＋新增 */
 .savebar.list { grid-template-columns: 56px 1fr; }
 .savebar.list #back { font-size: 22px; padding: 9px; }
+
+/* 這週記帳：每一格固定高度、置中，打勾的圓圈不會因為裡面有字就往下掉 */
+.week .wd { display: flex; flex-direction: column; align-items: center; }
+.week .wd small { height: 14px; line-height: 14px; }
+.week .wd i { line-height: 1; vertical-align: top; }
