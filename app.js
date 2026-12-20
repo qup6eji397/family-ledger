@@ -91,8 +91,21 @@
    * ========================================================== */
   function route() {
     const h = location.hash.replace(/^#/, '');
+    // 底部分頁亮起目前這頁（編輯頁屬於明細）
+    const tab = h.startsWith('edit/') ? 'detail' : (h || 'detail');
+    document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+    window.scrollTo(0, 0);
     if (h.startsWith('edit/')) return renderEdit(decodeURIComponent(h.slice(5)));
+    if (h === 'analysis') return renderAnalysis();
+    if (h === 'savings') return renderComing('存款', '存款頁正在製作中。現在可以先在聊天室按「存款」小按鈕，看可以撐幾個月和存錢目標。');
+    if (h === 'me') return renderComing('我的', '設定頁正在製作中。現在可以先在聊天室打「設定」，改主題色、提醒和手機條碼。');
     return renderDetail();
+  }
+
+  /** 還沒做好的分頁：顯示說明 */
+  function renderComing(title, msg) {
+    app.innerHTML = '<div class="card"><h1 style="font-size:18px;margin:0 0 8px">' + esc(title) + '</h1>' +
+      '<p class="muted" style="line-height:1.7;margin:0">' + esc(msg) + '</p></div>';
   }
 
   /* ==========================================================
@@ -105,7 +118,6 @@
       catch (e) { return showState(e.message); }
     }
     const m = S.month;
-    const [y, mm] = S.ym.split('-');
 
     // 篩選：全部、每位使用者、共同
     const filters = ['all'].concat(S.me.users, ['共同']);
@@ -121,10 +133,7 @@
     rows.forEach(r => { (days[r.date] = days[r.date] || []).push(r); });
     const dates = Object.keys(days).sort().reverse();
 
-    let html = '';
-    html += '<div class="card month-bar"><div class="arrows"><button data-m="-1" aria-label="上個月">‹</button></div>' +
-      '<h1>' + y + ' 年 ' + Number(mm) + ' 月</h1>' +
-      '<div class="arrows"><button data-m="1" aria-label="下個月"' + (S.ym >= thisMonth() ? ' disabled style="opacity:.3"' : '') + '>›</button></div></div>';
+    let html = monthBar();
 
     html += '<div class="hero"><div class="label">本月結餘</div>' +
       '<div class="big num">' + money(m.balance) + '</div>' +
@@ -145,14 +154,14 @@
       html += '<div class="day"><div class="day-head"><span>' + dayLabel(d) + '</span><span class="num">' + (dayOut ? '-' + money(dayOut) : '') + '</span></div>';
       list.forEach(r => {
         if (r.kind === 'inc') {
-          html += '<div class="rec"><div><div class="cat">收入</div><div class="item">' + esc(r.item || '收入') +
+          html += '<div class="rec"><div class="main"><div class="cat">收入</div><div class="item">' + esc(r.item || '收入') +
             '<span class="tag">' + esc(r.owner) + '</span></div></div><div class="amt inc num">+' + money(r.amount) + '</div></div>';
           return;
         }
         const tags = (r.source === '載具' ? '<span class="tag">載具</span>' : '') +
           (r.source === '分期' ? '<span class="tag">分期</span>' : '') +
           (!r.counted ? '<span class="tag">不算支出</span>' : '');
-        html += '<button class="rec" data-id="' + esc(r.id) + '"><div>' +
+        html += '<button class="rec" data-id="' + esc(r.id) + '"><div class="main">' +
           '<div class="cat">' + esc(r.category) + (r.account ? '<span class="tag">' + esc(r.account) + '</span>' : '') + '</div>' +
           '<div class="item">' + esc(r.item || r.category) + tags + '</div></div>' +
           '<div class="amt num' + (r.counted ? '' : ' off') + '">-' + money(r.amount) + '<span class="chev">›</span></div></button>';
@@ -163,13 +172,82 @@
     app.innerHTML = html;
 
     // 事件：切月份、篩選、點一筆
+    bindMonthBar(renderDetail);
+    app.querySelectorAll('[data-who]').forEach(b => b.onclick = () => { S.who = b.dataset.who; renderDetail(true); });
+    app.querySelectorAll('.rec[data-id]').forEach(b => b.onclick = () => { location.hash = 'edit/' + encodeURIComponent(b.dataset.id); });
+  }
+
+  /* ==========================================================
+   * 月份列（明細、分析共用）
+   * ========================================================== */
+  function monthBar() {
+    const [y, mm] = S.ym.split('-');
+    return '<div class="card month-bar"><div class="arrows"><button data-m="-1" aria-label="上個月">‹</button></div>' +
+      '<h1>' + y + ' 年 ' + Number(mm) + ' 月</h1>' +
+      '<div class="arrows"><button data-m="1" aria-label="下個月"' + (S.ym >= thisMonth() ? ' disabled style="opacity:.3"' : '') + '>›</button></div></div>';
+  }
+  function bindMonthBar(render) {
     app.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
       if (b.disabled) return;
       S.ym = shiftMonth(S.ym, Number(b.dataset.m));
-      renderDetail();
+      render();
     });
-    app.querySelectorAll('[data-who]').forEach(b => b.onclick = () => { S.who = b.dataset.who; renderDetail(true); });
-    app.querySelectorAll('.rec[data-id]').forEach(b => b.onclick = () => { location.hash = 'edit/' + encodeURIComponent(b.dataset.id); });
+  }
+
+  /* ==========================================================
+   * 分析頁：分類圓餅圖（直接用明細的資料算，不另外呼叫）
+   * ========================================================== */
+  const PIE_COLORS = ['#a9bdb1', '#d9bcb8', '#d9f55b', '#c9b79c', '#9fb3c8', '#e3c58f', '#cfcfcf'];
+  S.anaMode = 'out';   // out：支出／in：收入
+
+  async function renderAnalysis(useCache) {
+    if (!useCache || !S.month || S.month.ym !== S.ym) {
+      showState('載入中…');
+      try { S.month = await api('month', { ym: S.ym, who: 'all' }); }
+      catch (e) { return showState(e.message); }
+    }
+    const m = S.month;
+    const out = S.anaMode === 'out';
+
+    // 依分類（收入用品項）加總，由大到小；超過 6 類的併成「其他」
+    const sums = {};
+    if (out) m.records.filter(r => r.counted).forEach(r => { sums[r.category] = (sums[r.category] || 0) + r.amount; });
+    else m.incomes.forEach(r => { const k = r.item || '收入'; sums[k] = (sums[k] || 0) + r.amount; });
+    let list = Object.keys(sums).map(k => ({ name: k, amt: sums[k] })).sort((a, b) => b.amt - a.amt);
+    if (list.length > 7) {
+      const rest = list.slice(6).reduce((s, x) => s + x.amt, 0);
+      list = list.slice(0, 6).concat([{ name: '其餘', amt: rest }]);
+    }
+    const total = list.reduce((s, x) => s + x.amt, 0);
+
+    // 用 SVG 圓環畫圓餅圖：每一段是一條 stroke-dasharray 的圓弧
+    const R = 70, C = 2 * Math.PI * R;
+    let offset = 0;
+    const arcs = list.map((x, i) => {
+      const len = total ? x.amt / total * C : 0;
+      const seg = '<circle r="' + R + '" cx="100" cy="100" fill="none" stroke="' + PIE_COLORS[i % PIE_COLORS.length] +
+        '" stroke-width="34" stroke-dasharray="' + Math.max(len - 2, 0) + ' ' + C + '" stroke-dashoffset="' + (-offset) + '" transform="rotate(-90 100 100)"/>';
+      offset += len;
+      return seg;
+    }).join('');
+
+    let html = monthBar();
+    html += '<div class="card"><div class="seg"><button data-mode="out" class="' + (out ? 'on' : '') + '">支出</button>' +
+      '<button data-mode="in" class="' + (out ? '' : 'on') + '">收入</button></div>';
+    if (!total) {
+      html += '<div class="state" style="padding:30px">這個月沒有' + (out ? '支出' : '收入') + '</div></div>';
+    } else {
+      html += '<svg class="donut" width="200" height="200" viewBox="0 0 200 200">' + arcs +
+        '<text x="100" y="88" text-anchor="middle" font-size="12" fill="#6b6b6b">總' + (out ? '支出' : '收入') + '</text>' +
+        '<text x="100" y="114" text-anchor="middle" font-size="24" font-weight="700" fill="#141414">' + money(total) + '</text></svg></div>';
+      html += '<div class="card legend">' + list.map((x, i) =>
+        '<div class="li"><span class="dot" style="background:' + PIE_COLORS[i % PIE_COLORS.length] + '"></span>' +
+        '<span>' + esc(x.name) + '</span><span class="pct">' + Math.round(x.amt / total * 100) + '%</span>' +
+        '<b class="num">' + money(x.amt) + '</b></div>').join('') + '</div>';
+    }
+    app.innerHTML = html;
+    bindMonthBar(renderAnalysis);
+    app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { S.anaMode = b.dataset.mode; renderAnalysis(true); });
   }
 
   /* ==========================================================
@@ -340,7 +418,7 @@
     } catch (e) { return showState(e.message || String(e)); }
 
     // 底部分頁
-    document.querySelectorAll('.tabbar button').forEach(b => b.onclick = () => { if (!b.disabled) location.hash = b.dataset.tab; });
+    document.querySelectorAll('.tabbar button').forEach(b => b.onclick = () => { location.hash = b.dataset.tab; });
 
     window.addEventListener('hashchange', route);
     route();

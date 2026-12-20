@@ -4,23 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>家庭記帳</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=2">
   <!-- LINE 官方的 LIFF SDK -->
   <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-  <script src="config.js"></script>
+  <script src="config.js?v=2"></script>
 </head>
 <body>
   <!-- 主要內容由 app.js 依網址 # 後面的頁面代號畫出來 -->
   <main id="app"><div class="state">載入中…</div></main>
 
-  <!-- 底部分頁：分析、存款、我的 之後再做，先停用 -->
+  <!-- 底部分頁：存款、我的 還在製作中，按了會顯示說明 -->
   <nav class="tabbar">
     <button data-tab="detail" class="on">明細</button>
-    <button data-tab="analysis" disabled>分析</button>
-    <button data-tab="savings" disabled>存款</button>
-    <button data-tab="me" disabled>我的</button>
+    <button data-tab="analysis">分析</button>
+    <button data-tab="savings">存款</button>
+    <button data-tab="me">我的</button>
   </nav>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>
