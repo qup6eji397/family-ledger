@@ -178,23 +178,32 @@
   const TAB_ORDER = ['detail', 'analysis', 'savings', 'me'];
   function route() {
     const h = location.hash.replace(/^#/, '') || 'detail';
-    const isForm = h.startsWith('edit/') || h.startsWith('inc/');
+    const isSub = h.startsWith('edit/') || h.startsWith('inc/') || h.startsWith('me/');   // 子頁面：從右邊滑入、隱藏分頁列
     const prev = S.lastHash || '';
-    const prevForm = prev.startsWith('edit/') || prev.startsWith('inc/');
-    // 動畫方向：進編輯頁從右邊滑入、回明細從左邊滑入、換分頁淡入
-    S.nextAnim = isForm ? 'in-r' : (prevForm ? 'in-l' : (prev && prev !== h ? 'in-f' : null));
+    // 動畫方向：往深一層從右邊滑入、往回一層從左邊滑回、同一層換頁淡入
+    const depth = x => x.split('/').length;
+    S.nextAnim = !prev || prev === h ? null : depth(h) > depth(prev) ? 'in-r' : depth(h) < depth(prev) ? 'in-l' : 'in-f';
+    const fromSub = prev.startsWith('edit/') || prev.startsWith('inc/');
     S.lastHash = h;
 
-    const tab = isForm ? 'detail' : h;
+    const tab = h.startsWith('me/') ? 'me' : (isSub ? (S.formFrom || 'detail') : h);
     document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-    document.body.classList.toggle('form-mode', isForm);   // 編輯頁隱藏底部分頁，改顯示儲存列
+    document.body.classList.toggle('form-mode', isSub);   // 子頁面隱藏底部分頁，改顯示底部按鈕列
 
     if (h.startsWith('edit/')) { scrollToY(0); return openForm('tx', decodeURIComponent(h.slice(5))); }
     if (h.startsWith('inc/')) { scrollToY(0); return openForm('inc', decodeURIComponent(h.slice(4))); }
-    if (h === 'analysis') { scrollToY(0); return renderAnalysis(true); }
+    if (h.startsWith('me/')) { scrollToY(0); return renderMeSub(h); }
+    if (h === 'analysis') { if (!fromSub) scrollToY(0); else setTimeout(() => scrollToY(S.anaScroll || 0), 0); return renderAnalysis(true); }
     if (h === 'savings') { scrollToY(0); return openCached('savings', 'savings', renderSavings); }
     if (h === 'me') { scrollToY(0); return openCached('me', 'mine', renderMe); }
-    return renderDetail(true, prevForm);
+    return renderDetail(true, fromSub);
+  }
+
+  /** 從明細或分析點一筆進編輯頁；記住從哪裡來，返回時回到原頁 */
+  function openFormFrom(from, kind, id) {
+    S.formFrom = from;
+    if (from === 'detail') S.detailScroll = SC.scrollTop; else S.anaScroll = SC.scrollTop;
+    go((kind === 'inc' ? 'inc/' : 'edit/') + encodeURIComponent(id));
   }
 
   /**
@@ -320,15 +329,7 @@
     const whoName = f => f === 'all' ? '全部' : f;
 
     let html = monthBar(true);
-    html += '<div class="hero"><div class="row"><div class="label" id="heroLabel">' + esc(n.label) + '</div>' +
-      '<button class="who-btn" id="whoBtn">' + esc(whoName(S.who)) + '<i class="chev-d sm"></i></button></div>' +
-      '<div class="big num" id="heroBig">' + (n.big < 0 ? '−' : '') + money(Math.abs(n.big)) + '</div>' +
-      '<div class="foot"><span>收入 <b class="num" id="heroInc">' + money(n.income) + '</b></span><span>支出 <b class="num" id="heroExp">' + money(n.expense) + '</b></span></div>' +
-      '<div class="pop" id="whoPop">' + filters.map(f => {
-        const x = heroNumbers(f);
-        return '<button class="pop-i' + (f === S.who ? ' on' : '') + '" data-who="' + esc(f) + '"><span>' + esc(whoName(f)) + '</span><span class="num">' +
-          (x.big < 0 ? '−' : '') + money(Math.abs(x.big)) + '</span></button>';
-      }).join('') + '</div></div>';
+    html += heroHtml(n);
 
     if (m.pendingRecon > 0) {
       html += '<div class="notice"><span>還有 <b>' + m.pendingRecon + '</b> 張發票待對帳</span><span class="muted">在聊天室打「對帳」</span></div>';
@@ -350,7 +351,28 @@
     bindSearch();
     S.bindSearch = bindSearch;
 
-    // 篩選下拉選單
+    bindHero(() => drawList(true));
+  }
+  /** 結餘卡片（明細、分析共用）：右上角下拉選單切換 全部／每個人／共同 */
+  function heroHtml(n) {
+    const filters = ['all'].concat(S.me.users, ['共同']);
+    const whoName = f => f === 'all' ? '全部' : f;
+    let html = '';
+    html += '<div class="hero"><div class="row"><div class="label" id="heroLabel">' + esc(n.label) + '</div>' +
+      '<button class="who-btn" id="whoBtn">' + esc(whoName(S.who)) + '<i class="chev-d sm"></i></button></div>' +
+      '<div class="big num" id="heroBig">' + (n.big < 0 ? '−' : '') + money(Math.abs(n.big)) + '</div>' +
+      '<div class="foot"><span>收入 <b class="num" id="heroInc">' + money(n.income) + '</b></span><span>支出 <b class="num" id="heroExp">' + money(n.expense) + '</b></span></div>' +
+      '<div class="pop" id="whoPop">' + filters.map(f => {
+        const x = heroNumbers(f);
+        return '<button class="pop-i' + (f === S.who ? ' on' : '') + '" data-who="' + esc(f) + '"><span>' + esc(whoName(f)) + '</span><span class="num">' +
+          (x.big < 0 ? '−' : '') + money(Math.abs(x.big)) + '</span></button>';
+      }).join('') + '</div></div>';
+    return html;
+  }
+
+  /** 綁定下拉選單；切換後數字滾動，再呼叫 onChange 更新下面的內容 */
+  function bindHero(onChange) {
+    const whoName = f => f === 'all' ? '全部' : f;
     const pop = document.getElementById('whoPop');
     document.getElementById('whoBtn').onclick = e => { e.stopPropagation(); pop.classList.toggle('open'); };
     pop.querySelectorAll('[data-who]').forEach(b => b.onclick = e => {
@@ -368,9 +390,10 @@
       countUp(document.getElementById('heroInc'), old.income, nn.income);
       countUp(document.getElementById('heroExp'), old.expense, nn.expense);
       S.shown = { who: S.who, big: nn.big, income: nn.income, expense: nn.expense };
-      drawList(true);
+      onChange();
     });
   }
+
   // 點畫面其他地方就收起下拉選單
   document.addEventListener('click', () => { const p = document.getElementById('whoPop'); if (p) p.classList.remove('open'); });
 
@@ -479,8 +502,7 @@
       // 點一下：打開的列先收起來，其他情況進編輯頁
       rec.addEventListener('click', () => {
         if (el.classList.contains('open') || swOpenEl) { closeSwipe(swOpenEl); return; }
-        S.detailScroll = SC.scrollTop;
-        go((kind === 'inc' ? 'inc/' : 'edit/') + encodeURIComponent(id));
+        openFormFrom('detail', kind, id);
       });
 
       const del = el.querySelector('.sw-del');
@@ -593,7 +615,7 @@
     let r = S.month && (kind === 'inc' ? S.month.incomes : S.month.records).find(x => x.id === id);
     if (!r && S.searchAll) r = (kind === 'inc' ? S.searchAll.incomes : S.searchAll.records).find(x => x.id === id);
     if (!r) {
-      if (kind === 'inc') return go('detail');
+      if (kind === 'inc') return go(S.formFrom || 'detail');
       showState('載入中…');
       try { r = await api('tx', { id: id }); } catch (e) { return showState(e.message); }
     }
@@ -725,7 +747,7 @@
   }
 
   function bindForm() {
-    document.getElementById('back').onclick = () => { go('detail'); };
+    document.getElementById('back').onclick = () => { go(S.formFrom || 'detail'); };
     if (!E.canEdit) return;
     const d = E.d;
 
@@ -838,7 +860,7 @@
       }
       patchRecord(E.kind, E.orig.id, rec, kindNew);
       toast(E.d.type !== E.kind ? (kindNew === 'inc' ? '已改成收入' : '已改成支出') : '已儲存');
-      go('detail');
+      go(S.formFrom || 'detail');
     } catch (e) {
       btn.classList.remove('busy');
       updateSaveBtn();
@@ -854,7 +876,7 @@
     try {
       await api(kind === 'inc' ? 'delinc' : 'delete', { id: id });
       patchRecord(kind, id, null);
-      go('detail');
+      go(S.formFrom || 'detail');
       toast('已刪除「' + (rec.item || '') + '」', { label: '復原', run: () => undoDelete(kind, id, rec) });
     } catch (e) { btn.disabled = false; toast(e.message); }
   }
@@ -919,103 +941,199 @@
         await api('toinst', { id: t.id, periods: periods });
         patchRecord('tx', t.id, null);
         toast('已改成 ' + periods + ' 期');
-        go('detail');
+        go(S.formFrom || 'detail');
       } catch (e) { toast(e.message); }
     };
   }
 
 
   /* ==========================================================
-   * 分析頁（＝聊天室的「本月」月報＋分類圓餅圖）
+   * 分析頁
+   * 結餘卡片 → 支出／收入切換 → 可以左右滑的圖表（圓餅圖、每日長條圖）
+   * → 各分類（點開看這個分類的每一筆）→ 月報摘要
    * ========================================================== */
-  const PIE_COLORS = ['#a9bdb1', '#d9bcb8', '#d9f55b', '#c9b79c', '#9fb3c8', '#e3c58f', '#cfcfcf'];
-  S.anaMode = 'out';   // out：支出／in：收入
-
-  /** 依金額畫 SVG 圓環；list = [{name, amt}] */
-  function donut(list, total, label) {
-    const R = 70, C = 2 * Math.PI * R;
-    let offset = 0;
-    const arcs = list.map((x, i) => {
-      const len = total ? x.amt / total * C : 0;
-      const seg = '<circle r="' + R + '" cx="100" cy="100" fill="none" stroke="' + PIE_COLORS[i % PIE_COLORS.length] +
-        '" stroke-width="34" stroke-dasharray="' + Math.max(len - 2, 0) + ' ' + C + '" stroke-dashoffset="' + (-offset) + '" transform="rotate(-90 100 100)"/>';
-      offset += len;
-      return seg;
-    }).join('');
-    return '<svg class="donut" width="200" height="200" viewBox="0 0 200 200">' + arcs +
-      '<text x="100" y="88" text-anchor="middle" font-size="12" fill="#6b6b6b">' + label + '</text>' +
-      '<text x="100" y="114" text-anchor="middle" font-size="24" font-weight="700" fill="#141414">' + money(total) + '</text></svg>';
-  }
-
-  /** 超過 7 類的併成「其餘」 */
-  function topN(list) {
-    if (list.length <= 7) return list;
-    const rest = list.slice(6).reduce((s, x) => s + x.amt, 0);
-    return list.slice(0, 6).concat([{ name: '其餘', amt: rest }]);
-  }
+  const PIE_COLORS = ['#a9bdb1', '#d9bcb8', '#c9b79c', '#9fb3c8', '#e3c58f', '#b7a6c9', '#cfcfcf', '#d9f55b'];
+  S.anaMode = 'out';     // out：支出／in：收入
+  S.anaPage = 0;         // 圖表停在第幾頁
 
   async function renderAnalysis(useCache) {
-    const hasCache = useCache && S.report && S.report.ym === S.ym;
-    if (!hasCache) {
+    if (S.month && S.month.ym !== S.ym && S.monthCache[S.ym]) S.month = S.monthCache[S.ym];
+    const hasMonth = useCache !== false && S.month && S.month.ym === S.ym;
+    if (!hasMonth) {
       if (app.querySelector('.hero')) app.classList.add('loading'); else showState('載入中…');
-      try { S.report = await api('report', { ym: S.ym }); S.reportStale = false; }
-      catch (e) { return showState(e.message); }
+      try { S.month = await api('month', { ym: S.ym, who: 'all' }); S.monthStale = false; S.monthCache[S.ym] = S.month; }
+      catch (e) { app.classList.remove('loading'); return toast(e.message); }
     }
     drawAnalysis();
-    if (hasCache && S.reportStale) {
+    // 月報摘要（比上月、誰付的）另外抓，不擋畫面
+    if (!S.report || S.report.ym !== S.ym || S.reportStale) {
       const ym = S.ym;
       api('report', { ym: ym }).then(d => {
         S.report = d; S.reportStale = false;
-        if (location.hash === '#analysis' && S.ym === ym) { const y = SC.scrollTop; drawAnalysis(); scrollToY(y); }
+        if (location.hash === '#analysis' && S.ym === ym) drawReportNotes();
+      }).catch(() => {});
+    }
+    if (hasMonth && S.monthStale) {
+      const ym = S.ym;
+      api('month', { ym: ym, who: 'all' }).then(d => {
+        S.monthCache[ym] = d;
+        if (S.ym !== ym) return;
+        S.month = d; S.monthStale = false;
+        if (location.hash === '#analysis') { const y = SC.scrollTop; drawAnalysis(true); scrollToY(y); }
       }).catch(() => {});
     }
   }
 
-  function drawAnalysis() {
-    const r = S.report;
+  /** 依目前篩選、支出或收入，整理出這個月的分組資料 */
+  function anaData() {
+    const m = S.month, who = S.who, out = S.anaMode === 'out';
+    const list = out
+      ? m.records.filter(r => r.counted && (who === 'all' || (who === '共同' ? r.owner === '共同' : (r.owner === who || r.recorder === who))))
+      : m.incomes.filter(i => who === 'all' || i.owner === who);
+    const groups = {};
+    list.forEach(r => {
+      const k = out ? (r.category || '其他') : (r.item || '收入');
+      (groups[k] = groups[k] || { name: k, amt: 0, rows: [] });
+      groups[k].amt += r.amount;
+      groups[k].rows.push(r);
+    });
+    const arr = Object.values(groups).sort((a, b) => b.amt - a.amt);
+    arr.forEach(g => g.rows.sort((a, b) => (a.date < b.date ? 1 : -1)));
+    const total = arr.reduce((s, g) => s + g.amt, 0);
+    // 每天的金額（長條圖用）
+    const [y, mm] = S.ym.split('-').map(Number);
+    const days = new Array(new Date(y, mm, 0).getDate()).fill(0);
+    list.forEach(r => { days[Number(r.date.slice(8, 10)) - 1] += r.amount; });
+    return { out: out, groups: arr, total: total, days: days };
+  }
+
+  function drawAnalysis(quiet) {
+    const n = heroNumbers(S.who);
     const out = S.anaMode === 'out';
+    let html = monthBar(false);
+    html += heroHtml(n);
+    html += '<div class="seg2 wide" id="anaSeg"><button data-mode="out" class="' + (out ? 'on' : '') + '">支出</button>' +
+      '<button data-mode="in" class="' + (out ? '' : 'on') + '">收入</button><i class="seg-pill"></i></div>';
+    html += '<div id="anaBody"></div><div id="anaNotes"></div>';
+    if (quiet) { const keep = S.nextAnim; S.nextAnim = null; mount(html); S.nextAnim = keep; } else mount(html);
+    S.shown = { who: S.who, big: n.big, income: n.income, expense: n.expense };
+    drawAnaBody();
+    drawReportNotes();
+    bindMonthBar(() => renderAnalysis());
+    bindHero(() => drawAnaBody());
+    const seg = document.getElementById('anaSeg');
+    seg.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+      if (S.anaMode === b.dataset.mode) return;
+      S.anaMode = b.dataset.mode;
+      seg.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x === b));
+      drawAnaBody();
+    });
+  }
+
+  /** 圖表＋分類列表（切換篩選、支出收入時只重畫這一塊） */
+  function drawAnaBody() {
+    const box = document.getElementById('anaBody');
+    if (!box) return;
+    const d = anaData();
+    const label = d.out ? '總支出' : '總收入';
+    if (!d.total) {
+      box.innerHTML = '<div class="card"><div class="state" style="padding:40px 0">這個月沒有' + (d.out ? '支出' : '收入') + '</div></div>';
+      return;
+    }
+    // 圓餅圖：每一段是一條圓弧，先畫成 0，下一幀再長到實際長度（CSS 會補動畫）
+    const R = 70, C = 2 * Math.PI * R;
+    const top = d.groups.slice(0, 7);
+    let offset = 0;
+    const arcs = top.map((g, i) => {
+      const len = g.amt / d.total * C;
+      const seg = '<circle class="arc" r="' + R + '" cx="100" cy="100" fill="none" stroke="' + PIE_COLORS[i % PIE_COLORS.length] +
+        '" stroke-width="30" data-len="' + Math.max(len - 1.5, 0.5) + '" stroke-dasharray="0 ' + C + '" stroke-dashoffset="' + (-offset) + '" transform="rotate(-90 100 100)"/>';
+      offset += len;
+      return seg;
+    }).join('');
+    const pie = '<svg class="donut" width="210" height="210" viewBox="0 0 200 200"><circle r="' + R + '" cx="100" cy="100" fill="none" stroke="#f1f1f1" stroke-width="30"/>' + arcs +
+      '<text x="100" y="90" text-anchor="middle" font-size="12" fill="#6b6b6b">' + label + '</text>' +
+      '<text x="100" y="116" text-anchor="middle" font-size="22" font-weight="700" fill="#141414">' + money(d.total) + '</text></svg>' +
+      '<div class="pie-legend">' + top.slice(0, 4).map((g, i) => '<span><i style="background:' + PIE_COLORS[i] + '"></i>' + esc(g.name) + ' ' + Math.round(g.amt / d.total * 100) + '%</span>').join('') + '</div>';
+
+    // 每日長條圖
+    const max = Math.max.apply(null, d.days) || 1;
+    const W = 300, H = 150, bw = W / d.days.length;
+    const today = new Date().toISOString().slice(0, 10);
+    const bars = d.days.map((v, i) => {
+      const h = v / max * (H - 18);
+      const iso = S.ym + '-' + String(i + 1).padStart(2, '0');
+      return '<rect class="dbar" x="' + (i * bw + bw * 0.18) + '" y="' + (H - h) + '" width="' + (bw * 0.64) + '" height="' + Math.max(h, v ? 2 : 0) + '" rx="2" fill="' + (iso === today ? 'var(--ink)' : 'var(--accent)') + '" style="transition-delay:' + (i * 12) + 'ms"/>';
+    }).join('');
+    const ticks = [1, 5, 10, 15, 20, 25, d.days.length].map(dd => '<text x="' + ((dd - 0.5) * bw) + '" y="' + (H + 14) + '" text-anchor="middle" font-size="9" fill="#8a8a8a">' + dd + '</text>').join('');
+    const peak = d.days.indexOf(max);
+    const barSvg = '<div class="bar-cap"><span class="muted">每日' + (d.out ? '支出' : '收入') + '</span><span class="muted">最多 ' + (peak + 1) + ' 號 ' + money(max) + '</span></div>' +
+      '<svg class="bars" viewBox="0 0 ' + W + ' ' + (H + 18) + '" preserveAspectRatio="none">' +
+      '<line x1="0" y1="' + H + '" x2="' + W + '" y2="' + H + '" stroke="#e6e6e6"/>' + bars + ticks + '</svg>';
+
+    let html = '<div class="card car"><div class="car-track" id="carTrack"><div class="car-page">' + pie + '</div><div class="car-page">' + barSvg + '</div></div>' +
+      '<div class="dots"><i class="' + (S.anaPage === 0 ? 'on' : '') + '"></i><i class="' + (S.anaPage === 1 ? 'on' : '') + '"></i></div></div>';
+
+    // 分類列表：點開看這一類的每一筆
+    html += '<div class="card cgl">' + d.groups.map((g, i) =>
+      '<div class="cg"><button class="cg-h" data-cg="' + i + '"><i class="dot" style="background:' + PIE_COLORS[Math.min(i, PIE_COLORS.length - 1)] + '"></i>' +
+      '<span class="cg-n">' + esc(g.name) + ' <small>' + g.rows.length + ' 筆</small></span><span class="pct">' + Math.round(g.amt / d.total * 100) + '%</span>' +
+      '<b class="num">' + (d.out ? '-' : '+') + money(g.amt) + '</b><i class="chev-d"></i></button>' +
+      '<div class="acc"><div>' + g.rows.map(r =>
+        '<button class="cg-r" data-id="' + esc(r.id) + '" data-kind="' + (d.out ? 'tx' : 'inc') + '"><span class="muted">' + dayLabel(r.date) + '</span>' +
+        '<span class="cg-i">' + esc(r.item || r.category || '') + '</span><span class="num">' + money(r.amount) + '</span></button>').join('') +
+      '</div></div></div>').join('') + '</div>';
+
+    box.innerHTML = html;
+    if (ANIM_ON) { box.classList.remove('fade-in'); void box.offsetWidth; box.classList.add('fade-in'); }
+
+    // 下一幀才把圓弧、長條長出來，CSS 的 transition 就會跑動畫
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      box.querySelectorAll('.arc').forEach(a => a.setAttribute('stroke-dasharray', a.dataset.len + ' ' + C));
+      box.querySelectorAll('.dbar').forEach(b => b.classList.add('grow'));
+    }));
+
+    // 圖表左右滑：用捲動對齊，停下來時更新下面的小圓點
+    const track = document.getElementById('carTrack');
+    const dots = box.querySelectorAll('.dots i');
+    track.scrollLeft = S.anaPage * track.clientWidth;
+    let t = null;
+    track.addEventListener('scroll', () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        S.anaPage = Math.round(track.scrollLeft / track.clientWidth);
+        dots.forEach((x, i) => x.classList.toggle('on', i === S.anaPage));
+      }, 60);
+    }, { passive: true });
+    dots.forEach((x, i) => x.onclick = () => track.scrollTo({ left: i * track.clientWidth, behavior: 'smooth' }));
+
+    box.querySelectorAll('.cg-h').forEach(b => b.onclick = () => {
+      b.classList.toggle('open');
+      b.nextElementSibling.classList.toggle('open');
+    });
+    box.querySelectorAll('.cg-r').forEach(b => b.onclick = () => openFormFrom('analysis', b.dataset.kind, b.dataset.id));
+  }
+
+  /** 月報摘要：存下幾 %、比上個月、誰付的、爸媽的載具 */
+  function drawReportNotes() {
+    const box = document.getElementById('anaNotes');
+    const r = S.report;
+    if (!box || !r || r.ym !== S.ym) return;
     const later = r.isNow ? '，月底前還會變動' : '';
-
-    let html = monthBar();
-
-    // 月報摘要：收入、支出、結餘、存下幾 %、比上個月
-    html += '<div class="hero"><div class="label">' + (r.isNow ? '到 ' + r.today.slice(5).replace('-', '/') + ' 為止' : '整個月') + '</div>' +
-      '<div class="big num">' + (r.balance < 0 ? '−' : '') + money(Math.abs(r.balance)) + '</div>' +
-      '<div class="foot"><span>收入 <b class="num">' + money(r.income) + '</b></span><span>支出 <b class="num">' + money(r.expense) + '</b></span></div></div>';
-
     const notes = [];
-    notes.push('共 ' + r.count + ' 筆支出');
     if (r.income > 0 && r.balance > 0) notes.push('存下收入的 ' + Math.round(r.balance / r.income * 100) + '%' + later);
     if (r.prevExpense > 0) {
-      const d = r.expense - r.prevExpense;
-      notes.push('支出比上個月' + (d >= 0 ? '多 ' : '少 ') + money(Math.abs(d)) + '（' + Math.round(Math.abs(d) / r.prevExpense * 100) + '%）' + later);
+      const dd = r.expense - r.prevExpense;
+      notes.push('支出比上個月' + (dd >= 0 ? '多 ' : '少 ') + money(Math.abs(dd)) + '（' + Math.round(Math.abs(dd) / r.prevExpense * 100) + '%）' + later);
     }
     if (r.excluded) notes.push(r.excluded.names + '用載具 ' + r.excluded.count + ' 筆 ' + money(r.excluded.amount) + '，不算在支出內');
-    html += '<div class="card">' + notes.map(n => '<div class="muted" style="padding:3px 0">' + esc(n) + '</div>').join('') + '</div>';
-
-    // 誰付的
+    let html = '';
     if (r.bySource.length) {
       html += '<div class="card legend"><div class="sec">誰付的</div>' + r.bySource.map(x =>
         '<div class="li two"><span>' + esc(x.name) + '</span><b class="num">' + money(x.amt) + '</b></div>').join('') + '</div>';
     }
-
-    // 分類圓餅圖
-    const list = topN(out ? r.byCat : r.byIncome);
-    const total = list.reduce((s, x) => s + x.amt, 0);
-    html += '<div class="card"><div class="seg"><button data-mode="out" class="' + (out ? 'on' : '') + '">支出</button>' +
-      '<button data-mode="in" class="' + (out ? '' : 'on') + '">收入</button></div>';
-    if (!total) {
-      html += '<div class="state" style="padding:30px">這個月沒有' + (out ? '支出' : '收入') + '</div></div>';
-    } else {
-      html += donut(list, total, '總' + (out ? '支出' : '收入')) + '</div>';
-      html += '<div class="card legend">' + list.map((x, i) =>
-        '<div class="li"><span class="dot" style="background:' + PIE_COLORS[i % PIE_COLORS.length] + '"></span>' +
-        '<span>' + esc(x.name) + '</span><span class="pct">' + Math.round(x.amt / total * 100) + '%</span>' +
-        '<b class="num">' + money(x.amt) + '</b></div>').join('') + '</div>';
-    }
-    mount(html);
-    bindMonthBar(renderAnalysis);
-    app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { S.anaMode = b.dataset.mode; drawAnalysis(); });
+    if (notes.length) html += '<div class="card">' + notes.map(t => '<div class="muted" style="padding:3px 0">' + esc(t) + '</div>').join('') + '</div>';
+    box.innerHTML = html;
   }
 
   /* ==========================================================
@@ -1123,7 +1241,8 @@
   }
 
   /* ==========================================================
-   * 我的：本週打勾、個人設定、怎麼記帳
+   * 我的：本週打勾＋設定列表
+   * 點列表的項目會滑進子頁面（#me/...），底部換成「返回／儲存」或「←／＋新增」
    * ========================================================== */
   const THEMES = [['灰綠', '#a9bdb1'], ['霧粉', '#d9bcb8'], ['萊姆', '#d9f55b']];
   const HELP = [
@@ -1135,6 +1254,17 @@
     ['收入 年終 30000', '記獎金、年終這類收入'],
     ['今天沒花錢', '晚上就不會再提醒你']
   ];
+  // 列表前面的小圖示（線條風格）
+  const ICON = {
+    cat: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
+    acct: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/>',
+    theme: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16" />',
+    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20h4"/>',
+    code: '<path d="M4 6v12M7 6v12M10 6v12M14 6v12M18 6v12M20 6v12"/>',
+    pay: '<path d="M12 3v18M16 7H10a3 3 0 0 0 0 6h4a3 3 0 0 1 0 6H8"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 .5c0 1.5-2.5 2-2.5 3.5M12 17h.01"/>'
+  };
+  const ic = k => '<svg class="li-ic" viewBox="0 0 24 24">' + ICON[k] + '</svg>';
 
   async function renderMe(data) {
     if (!data) {
@@ -1147,7 +1277,6 @@
     let html = '<div class="card row" style="justify-content:flex-start"><span class="avatar">' + esc(d.name.slice(0, 1)) + '</span>' +
       '<div><b style="font-size:17px">' + esc(d.name) + '</b><div class="muted" style="font-size:12px">' + esc(d.theme) + '・' + esc(d.remind) + '提醒</div></div></div>';
 
-    // 本週記帳：兩個人一週七天打勾
     html += '<div class="card"><div class="row"><div class="sec" style="margin:0">這週記帳</div><span class="muted" style="font-size:12px">記帳或按「今天沒花錢」都算</span></div>';
     d.week.forEach(u => {
       html += '<div class="week"><span class="wn">' + esc(u.name) + '</span>' + u.days.map((x, i) =>
@@ -1155,42 +1284,294 @@
     });
     html += '</div>';
 
-    // 我的設定
-    html += '<div class="card"><div class="sec">我的設定</div>' +
-      '<div class="field ro"><span>主題色</span><span class="sw">' + THEMES.map(t =>
+    html += '<div class="grp-t">記帳設定</div><div class="card lst">' +
+      '<button class="li-row" data-go="me/cats">' + ic('cat') + '<span>管理分類</span><span class="li-v">' + d.categories + ' 個</span><span class="chev">›</span></button>' +
+      '<button class="li-row" data-go="me/accts">' + ic('acct') + '<span>管理帳戶</span><span class="li-v">' + d.accounts + ' 個</span><span class="chev">›</span></button></div>';
+
+    html += '<div class="grp-t">個人設定</div><div class="card lst">' +
+      '<div class="li-row">' + ic('theme') + '<span>主題色</span><span class="sw">' + THEMES.map(t =>
         '<button class="swatch' + (d.theme === t[0] ? ' on' : '') + '" data-theme="' + t[0] + '" style="background:' + t[1] + '" aria-label="' + t[0] + '"></button>').join('') + '</span></div>' +
-      '<div class="field ro"><span>提醒</span><span class="mini">' + ['每日', '每週', '關'].map(t =>
+      '<div class="li-row">' + ic('bell') + '<span>記帳提醒</span><span class="mini">' + ['每日', '每週', '關'].map(t =>
         '<button class="' + (d.remind === t ? 'on' : '') + '" data-remind="' + t + '">' + t + '</button>').join('') + '</span></div>' +
-      '<button class="field" data-set="carrier"><span>手機條碼</span><span>' + esc(d.carrier || '還沒設定') + '<span class="chev">›</span></span></button>' +
-      '<button class="field" data-set="salaryDay"><span>薪水入帳日</span><span>' + (d.salaryDay ? d.salaryDay + ' 號' : '還沒設定') + '<span class="chev">›</span></span></button></div>';
+      '<button class="li-row" data-go="me/field/carrier">' + ic('code') + '<span>手機條碼</span><span class="li-v">' + esc(d.carrier || '還沒設定') + '</span><span class="chev">›</span></button>' +
+      '<button class="li-row" data-go="me/field/salaryDay">' + ic('pay') + '<span>薪水入帳日</span><span class="li-v">' + (d.salaryDay ? d.salaryDay + ' 號' : '還沒設定') + '</span><span class="chev">›</span></button></div>';
 
-    // 怎麼記帳
-    html += '<div class="card"><div class="sec">怎麼記帳</div><p class="muted" style="margin:0 0 6px;font-size:13px">在聊天室直接打字，空格可有可無</p>' +
-      HELP.map(h => '<div class="li help"><code>' + esc(h[0]) + '</code><span class="muted">' + esc(h[1]) + '</span></div>').join('') +
-      '<p class="muted" style="margin:10px 0 0;font-size:13px">記錯了：在「明細」點那一筆就能改，或按聊天室卡片上的「編輯」。</p></div>';
-
-    html += '<div class="muted" style="text-align:center;font-size:12px;padding:4px 0 10px">帳戶、分類、爸媽的消費請在試算表修改</div>';
+    html += '<div class="grp-t">說明</div><div class="card lst">' +
+      '<button class="li-row" data-go="me/help">' + ic('help') + '<span>記帳指令</span><span class="chev">›</span></button></div>';
     mount(html);
 
-    const save = async (field, value, msg) => {
-      try {
-        const r = await api('setme', { field: field, value: value });
-        if (r.accent) document.documentElement.style.setProperty('--accent', r.accent);
-        toast(msg); renderMe(r);
-      } catch (e) { toast(e.message); }
-    };
-    app.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => { if (b.dataset.theme !== d.theme) save('theme', b.dataset.theme, '主題色已換成' + b.dataset.theme); });
-    app.querySelectorAll('[data-remind]').forEach(b => b.onclick = () => { if (b.dataset.remind !== d.remind) save('remind', b.dataset.remind, '提醒改成' + b.dataset.remind); });
-    app.querySelectorAll('[data-set]').forEach(b => b.onclick = () => {
-      const f = b.dataset.set;
-      const isCarrier = f === 'carrier';
-      const sh = openSheet('<h3>' + (isCarrier ? '手機條碼' : '薪水入帳日') + '</h3>' +
-        '<p class="muted">' + (isCarrier ? '斜線開頭加 7 個字，例如 /ABC1234。匯入載具時用它判斷是誰的消費。' : '最早可能入帳的日子，從這天起每天早上問你薪水入帳了沒。') + '</p>' +
-        '<input id="v" ' + (isCarrier ? 'type="text" autocapitalize="characters" maxlength="8"' : 'inputmode="numeric" pattern="[0-9]*"') +
-        ' value="' + esc(isCarrier ? d.carrier : (d.salaryDay || '')) + '"><button class="btn dark" id="ok">儲存</button>');
-      sh.querySelector('#v').focus();
-      sh.querySelector('#ok').onclick = () => { const v = sh.querySelector('#v').value; sh.close(); save(f, v, '已儲存'); };
+    app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+    app.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => { if (b.dataset.theme !== d.theme) saveMe('theme', b.dataset.theme, '主題色已換成' + b.dataset.theme); });
+    app.querySelectorAll('[data-remind]').forEach(b => b.onclick = () => {
+      if (b.dataset.remind === d.remind) return;
+      app.querySelectorAll('[data-remind]').forEach(x => x.classList.toggle('on', x === b));   // 先切過去，感覺比較快
+      saveMe('remind', b.dataset.remind, '提醒改成' + b.dataset.remind);
     });
+  }
+
+  /** 存個人設定；stay 為 true 時不重畫我的頁（子頁面自己處理） */
+  async function saveMe(field, value, msg, stay) {
+    try {
+      const r = await api('setme', { field: field, value: value });
+      if (r.accent) { document.documentElement.style.setProperty('--accent', r.accent); S.me.accent = r.accent; }
+      S.mine = r;
+      toast(msg);
+      if (!stay && location.hash === '#me') { const y = SC.scrollTop; renderMe(r); scrollToY(y); }
+      return true;
+    } catch (e) { toast(e.message); return false; }
+  }
+
+  /* ---------- 子頁面路由 ---------- */
+  function renderMeSub(path) {
+    const [p1, p2] = [path.split('/')[1], decodeURIComponent(path.split('/').slice(2).join('/'))];
+    if (p1 === 'cats') return renderCats();
+    if (p1 === 'cat') return renderCatEdit(p2);
+    if (p1 === 'accts') return renderAccts();
+    if (p1 === 'acct') return renderAcctEdit(p2);
+    if (p1 === 'field') return renderField(p2);
+    if (p1 === 'help') return renderHelp();
+    go('me');
+  }
+
+  /** 底部列：返回＋主要按鈕 */
+  function subBar(mainLabel, mainId, disabled) {
+    return '<div class="savebar' + (mainId === 'add' ? ' list' : '') + '"><button class="btn" id="back">' + (mainId === 'add' ? '‹' : '返回') + '</button>' +
+      (mainLabel ? '<button class="btn dark" id="' + mainId + '"' + (disabled ? ' disabled' : '') + '>' + mainLabel + '</button>' : '') + '</div>';
+  }
+
+  /** 分類、帳戶改過之後，編輯頁的選項要重抓 */
+  function bustOptions() { S.options = null; S.optionsP = null; loadOptions().catch(() => {}); }
+
+  /* ---------- 管理分類（可以拖拉排序） ---------- */
+  async function renderCats() {
+    if (!S.cats) {
+      showState('載入中…');
+      try { S.cats = await api('cats'); } catch (e) { return showState(e.message); }
+    }
+    let html = '<div class="hint">拖動左邊的 ≡ 調整分類順序，順序也會套用到編輯時的選項</div>';
+    html += '<div class="card lst drag" id="catList">' + S.cats.list.map(c =>
+      '<div class="li-row dr" data-name="' + esc(c.name) + '"><span class="handle" aria-label="拖動排序"><i></i><i></i><i></i></span>' +
+      '<button class="dr-main"><span>' + esc(c.name) + '</span><span class="li-v">' + (c.month ? '本月 ' + money(c.month) : c.count + ' 筆') + '</span><span class="chev">›</span></button></div>').join('') + '</div>';
+    html += subBar('＋ 新增', 'add');
+    mount(html);
+    document.getElementById('back').onclick = () => go('me');
+    document.getElementById('add').onclick = () => go('me/cat/');
+    app.querySelectorAll('.dr-main').forEach(b => b.onclick = () => go('me/cat/' + encodeURIComponent(b.parentElement.dataset.name)));
+    bindDrag(document.getElementById('catList'), async names => {
+      try { S.cats = await api('catorder', { names: names }); bustOptions(); toast('順序已更新'); }
+      catch (e) { toast(e.message); S.cats = null; renderCats(); }
+    });
+  }
+
+  /**
+   * 拖拉排序：按住左邊的把手上下拖
+   * 拖的那一列浮起來跟著手指，其他列用動畫讓位，放開後才真的換位置
+   */
+  function bindDrag(list, onDone) {
+    list.querySelectorAll('.handle').forEach(h => {
+      h.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        const row = h.parentElement;
+        const rows = Array.from(list.children);
+        const from = rows.indexOf(row);
+        const step = row.offsetHeight;
+        const y0 = e.clientY;
+        let to = from;
+        h.setPointerCapture(e.pointerId);
+        row.classList.add('lift');
+        rows.forEach(r => { if (r !== r.parentElement.children[from]) r.style.transition = 'transform .2s var(--ease)'; });
+        const move = ev => {
+          const dy = ev.clientY - y0;
+          row.style.transform = 'translateY(' + dy + 'px) scale(1.02)';
+          to = Math.max(0, Math.min(rows.length - 1, from + Math.round(dy / step)));
+          rows.forEach((r, j) => {
+            if (r === row) return;
+            let off = 0;
+            if (from < to && j > from && j <= to) off = -step;
+            if (to < from && j >= to && j < from) off = step;
+            r.style.transform = off ? 'translateY(' + off + 'px)' : '';
+          });
+        };
+        const up = () => {
+          h.removeEventListener('pointermove', move);
+          h.removeEventListener('pointerup', up);
+          h.removeEventListener('pointercancel', up);
+          row.style.transition = 'transform .2s var(--ease)';
+          row.style.transform = 'translateY(' + ((to - from) * step) + 'px)';
+          setTimeout(() => {
+            rows.forEach(r => { r.style.transition = 'none'; r.style.transform = ''; });
+            row.classList.remove('lift');
+            if (to !== from) list.insertBefore(row, to > from ? rows[to].nextSibling : rows[to]);
+            void list.offsetWidth;
+            rows.forEach(r => { r.style.transition = ''; });
+            if (to !== from) onDone(Array.from(list.children).map(r => r.dataset.name));
+          }, ANIM_ON ? 200 : 0);
+        };
+        h.addEventListener('pointermove', move);
+        h.addEventListener('pointerup', up);
+        h.addEventListener('pointercancel', up);
+      });
+    });
+  }
+
+  /** 新增或修改分類 */
+  function renderCatEdit(name) {
+    const c = name && S.cats ? S.cats.list.find(x => x.name === name) : null;
+    if (name && !c) return go('me/cats');
+    let html = '<div class="card f"><div class="k" style="padding:14px 0 8px;font-weight:700">分類名稱</div>' +
+      '<input id="cname" class="tin" type="text" maxlength="10" value="' + esc(c ? c.name : '') + '" placeholder="例如 寶寶">' +
+      '<div class="muted counter" id="ccount"></div></div>';
+    if (c && c.count) html += '<div class="muted note">改名後，過去用「' + esc(c.name) + '」的 ' + c.count + ' 筆紀錄也會一起改。</div>';
+    if (c) html += '<button class="btn-del" id="cdel">刪除這個分類</button>';
+    html += subBar('儲存', 'save', true);
+    mount(html);
+    const inp = document.getElementById('cname'), save = document.getElementById('save');
+    const upd = () => {
+      document.getElementById('ccount').textContent = inp.value.length + '/10 字元';
+      save.disabled = !inp.value.trim() || (c && inp.value.trim() === c.name);
+    };
+    upd();
+    inp.oninput = upd;
+    if (!c) setTimeout(() => inp.focus(), 320);
+    document.getElementById('back').onclick = () => go('me/cats');
+    save.onclick = async () => {
+      save.disabled = true; save.classList.add('busy');
+      try {
+        S.cats = await api('catsave', { old: c ? c.name : '', name: inp.value.trim() });
+        bustOptions();
+        if (S.mine) S.mine.categories = S.cats.list.length;
+        S.monthStale = true;
+        toast(c ? '已改名' : '已新增「' + inp.value.trim() + '」');
+        go('me/cats');
+      } catch (e) { save.classList.remove('busy'); upd(); toast(e.message); }
+    };
+    const del = document.getElementById('cdel');
+    if (del) del.onclick = () => {
+      const sh = openSheet('<h3>刪除「' + esc(c.name) + '」？</h3><p class="muted">已經記的 ' + c.count + ' 筆會保留原本的分類名稱，只是之後選不到。</p>' +
+        '<div class="btns"><button class="btn" id="no" style="background:#f1f1f1">不刪了</button><button class="btn danger" id="yes">刪除</button></div>');
+      sh.querySelector('#no').onclick = () => sh.close();
+      sh.querySelector('#yes').onclick = async () => {
+        sh.close();
+        try { S.cats = await api('catdel', { name: c.name }); bustOptions(); if (S.mine) S.mine.categories = S.cats.list.length; toast('已刪除'); go('me/cats'); }
+        catch (e) { toast(e.message); }
+      };
+    };
+  }
+
+  /* ---------- 管理帳戶 ---------- */
+  async function renderAccts() {
+    if (!S.accts) {
+      showState('載入中…');
+      try { S.accts = await api('accts'); } catch (e) { return showState(e.message); }
+    }
+    const groups = {};
+    S.accts.list.forEach(a => { (groups[a.owner || '共同'] = groups[a.owner || '共同'] || []).push(a); });
+    let html = '';
+    Object.keys(groups).forEach(k => {
+      html += '<div class="grp-t">' + esc(k) + '</div><div class="card lst">' + groups[k].map(a =>
+        '<button class="li-row" data-acct="' + esc(a.name) + '"><span class="li-2"><span>' + esc(a.name) + '</span><small class="muted">' +
+        esc([a.type, a.closing ? '每月 ' + a.closing + ' 號結帳' : '', a.debit ? '從 ' + a.debit + ' 扣款' : ''].filter(Boolean).join('・')) +
+        '</small></span><span class="chev">›</span></button>').join('') + '</div>';
+    });
+    html += subBar('＋ 新增', 'add');
+    mount(html);
+    document.getElementById('back').onclick = () => go('me');
+    document.getElementById('add').onclick = () => go('me/acct/');
+    app.querySelectorAll('[data-acct]').forEach(b => b.onclick = () => go('me/acct/' + encodeURIComponent(b.dataset.acct)));
+  }
+
+  /** 新增或修改帳戶：類型、所屬人、扣款帳戶用展開選項，結帳日只有信用卡才顯示 */
+  function renderAcctEdit(name) {
+    const A = S.accts;
+    const a = name ? A.list.find(x => x.name === name) : null;
+    if (name && !a) return go('me/accts');
+    const d = { name: a ? a.name : '', type: a ? a.type : '信用卡', owner: a ? a.owner : S.me.name, debit: a ? a.debit : '', closing: a && a.closing ? a.closing : '' };
+    const debits = ['不用'].concat(A.list.filter(x => x.name !== d.name && !/信用卡/.test(x.type)).map(x => x.name));
+    const row = (key, label, val) => '<button class="frow" data-acc="' + key + '"><span class="k">' + label + '</span><span class="v" id="v-' + key + '">' + esc(val) + '</span><i class="chev-d"></i></button>';
+    let html = '<div class="form">';
+    html += '<div class="card f">' + (a
+      ? '<div class="frow"><span class="k">名稱</span><span class="v">' + esc(a.name) + '</span></div>'
+      : '<div class="k" style="padding:14px 0 8px;font-weight:700">帳戶名稱</div><input id="aname" class="tin" type="text" maxlength="20" placeholder="例如 婷台新信用卡">') + '</div>';
+    html += '<div class="card f">' +
+      row('type', '類型', d.type) + '<div class="acc" id="acc-type"><div>' + optGrid(A.types, d.type, 'type') + '</div></div>' +
+      row('owner', '所屬人', d.owner) + '<div class="acc" id="acc-owner"><div>' + optGrid(A.owners, d.owner, 'owner') + '</div></div>' +
+      row('debit', '扣款帳戶', d.debit || '不用') + '<div class="acc" id="acc-debit"><div>' + optGrid(debits, d.debit || '不用', 'debit') + '</div></div>' +
+      '<div class="acc' + (/信用卡/.test(d.type) ? ' open' : '') + '" id="closingWrap"><div><label class="frow"><span class="k">結帳日</span>' +
+      '<span class="amtbox"><input id="closing" inputmode="numeric" pattern="[0-9]*" value="' + d.closing + '" placeholder="例如 13" style="font-size:18px;width:4em"><span class="muted">號</span></span></label></div></div>' +
+      '</div>';
+    if (a) html += '<div class="muted note">帳戶名稱不能改，因為過去的紀錄都用這個名稱。需要改名請在試算表處理。</div>';
+    html += '</div>' + subBar('儲存', 'save', !!a);
+    mount(html);
+
+    const save = document.getElementById('save');
+    const dirty = () => {
+      if (!a) return !!(document.getElementById('aname').value.trim());
+      return d.type !== a.type || d.owner !== a.owner || d.debit !== a.debit || String(d.closing) !== String(a.closing || '');
+    };
+    const upd = () => { save.disabled = !dirty(); };
+    app.querySelectorAll('[data-acc]').forEach(b => b.onclick = () => toggleAcc(b.dataset.acc));
+    const pick = (attr) => app.querySelectorAll('[data-' + attr + ']').forEach(b => b.onclick = () => {
+      const v = b.dataset[attr];
+      d[attr] = attr === 'debit' && v === '不用' ? '' : v;
+      app.querySelectorAll('[data-' + attr + ']').forEach(x => x.classList.toggle('on', x === b));
+      document.getElementById('v-' + attr).textContent = v;
+      if (attr === 'type') document.getElementById('closingWrap').classList.toggle('open', /信用卡/.test(v));
+      setTimeout(() => toggleAcc(null), ANIM_ON ? 120 : 0);
+      upd();
+    });
+    pick('type'); pick('owner'); pick('debit');
+    const cl = document.getElementById('closing');
+    cl.oninput = () => { cl.value = cl.value.replace(/[^\d]/g, '').slice(0, 2); d.closing = cl.value; upd(); };
+    const an = document.getElementById('aname');
+    if (an) { an.oninput = upd; setTimeout(() => an.focus(), 320); }
+    document.getElementById('back').onclick = () => go('me/accts');
+    save.onclick = async () => {
+      save.disabled = true; save.classList.add('busy');
+      try {
+        S.accts = await api('acctsave', { name: a ? a.name : an.value.trim(), isNew: !a,
+          data: { type: d.type, owner: d.owner, debit: d.debit, closing: /信用卡/.test(d.type) ? d.closing : '' } });
+        bustOptions();
+        if (S.mine) S.mine.accounts = S.accts.list.length;
+        toast(a ? '已儲存' : '已新增帳戶');
+        go('me/accts');
+      } catch (e) { save.classList.remove('busy'); upd(); toast(e.message); }
+    };
+  }
+
+  /* ---------- 單一欄位設定（手機條碼、薪水入帳日） ---------- */
+  function renderField(f) {
+    const d = S.mine || {};
+    const isCarrier = f === 'carrier';
+    if (!isCarrier && f !== 'salaryDay') return go('me');
+    const cur = isCarrier ? (d.carrier || '') : (d.salaryDay || '');
+    const html = '<div class="card f"><div class="k" style="padding:14px 0 8px;font-weight:700">' + (isCarrier ? '手機條碼' : '薪水入帳日') + '</div>' +
+      '<input id="v" class="tin" ' + (isCarrier ? 'type="text" autocapitalize="characters" maxlength="8" placeholder="/ABC1234"' : 'inputmode="numeric" pattern="[0-9]*" placeholder="例如 5"') +
+      ' value="' + esc(cur) + '"><div class="muted counter">' +
+      (isCarrier ? '斜線開頭加 7 個字。匯入載具時用它判斷是誰的消費。' : '最早可能入帳的日子（1～28），從這天起每天早上問你薪水入帳了沒。') + '</div></div>' +
+      subBar('儲存', 'save', true);
+    mount(html);
+    const inp = document.getElementById('v'), save = document.getElementById('save');
+    inp.oninput = () => {
+      if (isCarrier) inp.value = inp.value.toUpperCase(); else inp.value = inp.value.replace(/[^\d]/g, '').slice(0, 2);
+      save.disabled = !inp.value || inp.value === String(cur);
+    };
+    setTimeout(() => inp.focus(), 320);
+    document.getElementById('back').onclick = () => go('me');
+    save.onclick = async () => {
+      save.disabled = true; save.classList.add('busy');
+      const ok = await saveMe(f, inp.value, '已儲存', true);
+      if (ok) go('me'); else { save.classList.remove('busy'); save.disabled = false; }
+    };
+  }
+
+  /* ---------- 記帳指令 ---------- */
+  function renderHelp() {
+    const html = '<div class="card"><div class="sec">在聊天室直接打字</div><p class="muted" style="margin:0 0 6px;font-size:13px">空格可有可無，金額寫在後面就好</p>' +
+      HELP.map(h => '<div class="li help"><code>' + esc(h[0]) + '</code><span class="muted">' + esc(h[1]) + '</span></div>').join('') + '</div>' +
+      '<div class="card"><div class="sec">記錯了怎麼辦</div><p class="muted" style="margin:0;font-size:14px;line-height:1.7">在「明細」點那一筆就能改；往左滑可以刪除，5 秒內可以復原。也可以按聊天室卡片上的「編輯」。</p></div>' +
+      subBar('', '');
+    mount(html);
+    document.getElementById('back').onclick = () => go('me');
   }
 
   /* ==========================================================
