@@ -426,3 +426,16 @@ button.li-row:active { background: #fafafa; }
 .lst .li-row:has(.li-ic) > .sw,
 .lst .li-row:has(.li-ic) > .mini { grid-column: 3; margin-left: 0; justify-self: end; }
 .lst .li-row:has(.li-ic) > .chev { grid-column: 4; margin-left: 0; justify-self: end; }
+
+/* 換月份：月份選擇器下面的內容一起淡入（明細、分析一樣） */
+@keyframes mfade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.mfade { animation: mfade .28s var(--ease); }
+
+/* 取消 iPhone 點輸入框、按鈕時的藍色框框，改用自己的樣式 */
+:focus, :focus-visible { outline: none; }
+input, select, textarea { -webkit-appearance: none; appearance: none; border-radius: 12px; }
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-results-button { -webkit-appearance: none; display: none; }
+.sr-box input { transition: border-color .2s, background .2s; }
+.sr-box input:focus { border-color: var(--ink); background: #fff; }

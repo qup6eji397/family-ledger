@@ -302,6 +302,7 @@
       acc.classList.remove('open'); tg.classList.remove('open');
       if (b.dataset.ym === S.ym) return;
       S.ym = b.dataset.ym;
+      S.monthChanged = true;
       setTimeout(onChange, ANIM_ON ? 180 : 0);    // 等收合動畫跑一點再換內容
     });
   }
@@ -369,14 +370,7 @@
     if (quiet) { const keep = S.nextAnim; S.nextAnim = null; mount(html); S.nextAnim = keep; } else mount(html);
     drawList();
 
-    // 數字滾動：跟上次顯示的不一樣才滾
-    if (!quiet && S.shown && S.shown.who === S.who) {
-      const big = document.getElementById('heroBig');
-      if (S.shown.big !== n.big && n.big >= 0 && S.shown.big >= 0) countUp(big, S.shown.big, n.big);
-      countUp(document.getElementById('heroInc'), S.shown.income, n.income);
-      countUp(document.getElementById('heroExp'), S.shown.expense, n.expense);
-    }
-    S.shown = { who: S.who, big: n.big, income: n.income, expense: n.expense };
+    if (!quiet) afterMonthDraw(n); else S.shown = { who: S.who, big: n.big, income: n.income, expense: n.expense };
 
     bindMonthBar(() => renderDetail());
     bindSearch();
@@ -384,6 +378,27 @@
 
     bindHero(() => drawList(true));
   }
+  /**
+   * 明細、分析共用的換月份效果：
+   * 結餘數字從上次顯示的值滾過去，月份選擇器下面的內容一起淡入
+   */
+  function afterMonthDraw(n) {
+    if (S.shown && S.shown.who === S.who) {
+      const big = document.getElementById('heroBig');
+      if (S.shown.big !== n.big && n.big >= 0 && S.shown.big >= 0) countUp(big, S.shown.big, n.big);
+      countUp(document.getElementById('heroInc'), S.shown.income, n.income);
+      countUp(document.getElementById('heroExp'), S.shown.expense, n.expense);
+    }
+    S.shown = { who: S.who, big: n.big, income: n.income, expense: n.expense };
+    if (S.monthChanged && ANIM_ON) {
+      Array.from(app.children).forEach(el => {
+        if (el.classList.contains('mp')) return;
+        el.classList.remove('mfade'); void el.offsetWidth; el.classList.add('mfade');
+      });
+    }
+    S.monthChanged = false;
+  }
+
   /** 結餘卡片（明細、分析共用）：右上角下拉選單切換 全部／每個人／共同 */
   function heroHtml(n) {
     const filters = ['all'].concat(S.me.users, ['共同']);
@@ -1047,8 +1062,8 @@
       '<button data-mode="in" class="' + (out ? '' : 'on') + '">收入</button><i class="seg-pill"></i></div>';
     html += '<div id="anaBody"></div><div id="anaNotes"></div>';
     if (quiet) { const keep = S.nextAnim; S.nextAnim = null; mount(html); S.nextAnim = keep; } else mount(html);
-    S.shown = { who: S.who, big: n.big, income: n.income, expense: n.expense };
-    drawAnaBody();
+    if (!quiet) afterMonthDraw(n); else S.shown = { who: S.who, big: n.big, income: n.income, expense: n.expense };
+    drawAnaBody(true);
     drawReportNotes();
     bindMonthBar(() => renderAnalysis());
     bindHero(() => drawAnaBody());
@@ -1062,7 +1077,7 @@
   }
 
   /** 圖表＋分類列表（切換篩選、支出收入時只重畫這一塊） */
-  function drawAnaBody() {
+  function drawAnaBody(noFade) {
     const box = document.getElementById('anaBody');
     if (!box) return;
     const d = anaData();
@@ -1116,7 +1131,7 @@
       '</div></div></div>').join('') + '</div>';
 
     box.innerHTML = html;
-    if (ANIM_ON) { box.classList.remove('fade-in'); void box.offsetWidth; box.classList.add('fade-in'); }
+    if (ANIM_ON && !noFade) { box.classList.remove('fade-in'); void box.offsetWidth; box.classList.add('fade-in'); }
 
     // 下一幀才把圓弧、長條長出來，CSS 的 transition 就會跑動畫
     requestAnimationFrame(() => requestAnimationFrame(() => {
