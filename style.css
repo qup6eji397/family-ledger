@@ -559,3 +559,19 @@ body.form-mode #app { min-height: calc(100% + 4px - 84px - env(safe-area-inset-b
 .rl { transition: opacity .2s, max-height .25s var(--ease); max-height: 80px; overflow: hidden; }
 .rl.gone { opacity: 0; max-height: 0; }
 .rl-del { flex: 0 0 auto; font-size: 13px; color: var(--danger); padding: 6px 10px; border-radius: 12px; background: #f9eaea; }
+
+/* ============================================================
+ * 按鈕改成圓角方形（不是膠囊），字體改成幾何感的數字
+ * ============================================================ */
+body, button, input, select, textarea {
+  font-family: "Poppins", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; }
+.btn { border-radius: 14px; font-weight: 600; }
+.opt { border-radius: 12px; }
+.mo { border-radius: 12px; }
+.sheet .btn, .savebar .btn { border-radius: 14px; }
+.rl-del { border-radius: 10px; }
+
+/* 展開箭頭轉 45 度後會超出自己的框，放在可收合區塊裡會被切掉，右邊和上面多留一點空間 */
+.chev-d { margin-right: 3px; }
+.frow { overflow: visible; }
+.acc > div { padding-right: 2px; margin-right: -2px; }
