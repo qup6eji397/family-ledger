@@ -268,7 +268,7 @@ body.form-mode .tabbar { transform: translateY(110%); }
 .cal { background: #f7f7f6; border-radius: 16px; padding: 10px 8px 12px; margin: 0 0 14px; }
 .cal-head { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 6px; }
 .cal-head button { width: 40px; height: 36px; font-size: 22px; color: #444; }
-.cal-head select { font: inherit; font-size: 15px; padding: 7px 10px; border: 1px solid #e2e2e2; border-radius: 10px; background: #fff; color: var(--ink); -webkit-appearance: none; appearance: none; }
+.cal-head select { font: inherit; font-size: 16px; padding: 7px 10px; border: 1px solid #e2e2e2; border-radius: 10px; background: #fff; color: var(--ink); -webkit-appearance: none; appearance: none; }
 .cal-head button:first-child { margin-right: auto; }
 .cal-head button:last-child { margin-left: auto; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 2px; text-align: center; }
@@ -311,3 +311,19 @@ body.form-mode .toast { bottom: calc(96px + env(safe-area-inset-bottom)); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ============================================================
+ * 在 LINE 裡固定版面
+ * 整個網頁不捲動，只有 #scroller 裡面捲。
+ * 這樣在最上面往下拉時，LINE 不會把視窗拉小，也不會露出空白、跑版
+ * ============================================================ */
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { padding-bottom: 0 !important; position: fixed; inset: 0; width: 100%;
+  touch-action: manipulation;              /* 取消雙擊放大，點擊也不會延遲 */
+  -webkit-text-size-adjust: 100%; -webkit-user-select: none; user-select: none; }
+input, textarea, select { -webkit-user-select: text; user-select: text; font-size: 16px; }  /* 16px 以上 iOS 點輸入框才不會自動放大 */
+#scroller { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden;
+  overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+body.form-mode #scroller { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+.amtbox input { font-size: 26px; }

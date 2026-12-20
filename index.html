@@ -2,16 +2,17 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- 禁止縮放：雙擊、兩指都不會放大 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>家庭記帳</title>
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
   <!-- LINE 官方的 LIFF SDK -->
   <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-  <script src="config.js?v=6"></script>
+  <script src="config.js?v=7"></script>
 </head>
 <body>
   <!-- 主要內容由 app.js 依網址 # 後面的頁面代號畫出來 -->
-  <main id="app"><div class="state">載入中…</div></main>
+  <div id="scroller"><main id="app"><div class="state">載入中…</div></main></div>
 
   <!-- 底部分頁：跟聊天室的小按鈕一樣是 明細／分析／存款／我的 -->
   <nav class="tabbar">
@@ -21,6 +22,6 @@
     <button data-tab="me">我的</button>
   </nav>
 
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

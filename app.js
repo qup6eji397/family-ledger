@@ -24,6 +24,18 @@
 
   const CFG = window.APP_CONFIG || {};
   const app = document.getElementById('app');
+  // 內容在 #scroller 裡捲動（不捲整個網頁），LINE 才不會在往下拉時把視窗縮小
+  const SC = document.getElementById('scroller') || document.scrollingElement;
+  function scrollToY(y) { SC.scrollTop = y; }
+
+  /**
+   * 換頁：用 replaceState 改網址，不新增瀏覽紀錄。
+   * 新增紀錄的話 LINE 會把上方標題列換成有網址、返回鍵的瀏覽器模式。
+   */
+  function go(page) {
+    history.replaceState(null, '', location.pathname + location.search + '#' + page);
+    route();
+  }
 
   /** 全域狀態 */
   const S = {
@@ -177,11 +189,11 @@
     document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     document.body.classList.toggle('form-mode', isForm);   // 編輯頁隱藏底部分頁，改顯示儲存列
 
-    if (h.startsWith('edit/')) { window.scrollTo(0, 0); return openForm('tx', decodeURIComponent(h.slice(5))); }
-    if (h.startsWith('inc/')) { window.scrollTo(0, 0); return openForm('inc', decodeURIComponent(h.slice(4))); }
-    if (h === 'analysis') { window.scrollTo(0, 0); return renderAnalysis(true); }
-    if (h === 'savings') { window.scrollTo(0, 0); return openCached('savings', 'savings', renderSavings); }
-    if (h === 'me') { window.scrollTo(0, 0); return openCached('me', 'mine', renderMe); }
+    if (h.startsWith('edit/')) { scrollToY(0); return openForm('tx', decodeURIComponent(h.slice(5))); }
+    if (h.startsWith('inc/')) { scrollToY(0); return openForm('inc', decodeURIComponent(h.slice(4))); }
+    if (h === 'analysis') { scrollToY(0); return renderAnalysis(true); }
+    if (h === 'savings') { scrollToY(0); return openCached('savings', 'savings', renderSavings); }
+    if (h === 'me') { scrollToY(0); return openCached('me', 'mine', renderMe); }
     return renderDetail(true, prevForm);
   }
 
@@ -195,7 +207,7 @@
       if (!S[key + 'Fresh']) {
         api(key).then(d => {
           S[key + 'Fresh'] = true;
-          if (location.hash === '#' + hash) { const y = window.scrollY; render(d); window.scrollTo(0, y); } else S[key] = d;
+          if (location.hash === '#' + hash) { const y = SC.scrollTop; render(d); scrollToY(y); } else S[key] = d;
         }).catch(() => {});
       }
     } else {
@@ -274,7 +286,7 @@
       catch (e) { app.classList.remove('loading'); return toast(e.message); }
     }
     drawDetail();
-    window.scrollTo(0, restore ? (S.detailScroll || 0) : 0);
+    scrollToY(restore ? (S.detailScroll || 0) : 0);
     if (hasCache && S.monthStale) refreshMonthQuietly();
   }
 
@@ -285,7 +297,7 @@
       S.monthCache[ym] = d;
       if (S.ym !== ym) return;
       S.month = d; S.monthStale = false;
-      if (location.hash === '' || location.hash === '#detail') { const y = window.scrollY; drawDetail(true); window.scrollTo(0, y); }
+      if (location.hash === '' || location.hash === '#detail') { const y = SC.scrollTop; drawDetail(true); scrollToY(y); }
     }).catch(() => {});
   }
 
@@ -467,8 +479,8 @@
       // 點一下：打開的列先收起來，其他情況進編輯頁
       rec.addEventListener('click', () => {
         if (el.classList.contains('open') || swOpenEl) { closeSwipe(swOpenEl); return; }
-        S.detailScroll = window.scrollY;
-        location.hash = (kind === 'inc' ? 'inc/' : 'edit/') + encodeURIComponent(id);
+        S.detailScroll = SC.scrollTop;
+        go((kind === 'inc' ? 'inc/' : 'edit/') + encodeURIComponent(id));
       });
 
       const del = el.querySelector('.sw-del');
@@ -515,7 +527,7 @@
     void el.offsetWidth;
     el.classList.add('gone');                 // CSS 讓高度縮到 0
     if (rec) list.splice(idx, 1);
-    const after = () => { recalcMonth(); const y = window.scrollY; drawDetail(); window.scrollTo(0, y); };
+    const after = () => { recalcMonth(); const y = SC.scrollTop; drawDetail(); scrollToY(y); };
     setTimeout(after, ANIM_ON ? 260 : 0);
     try {
       await api(kind === 'inc' ? 'delinc' : 'delete', { id: id });
@@ -534,7 +546,7 @@
       (kind === 'inc' ? S.month.incomes : S.month.records).push(r || rec);
       S.highlight = id;
       recalcMonth();
-      if (location.hash === '' || location.hash === '#detail') { const y = window.scrollY; drawDetail(); window.scrollTo(0, y); }
+      if (location.hash === '' || location.hash === '#detail') { const y = SC.scrollTop; drawDetail(); scrollToY(y); }
       toast('已復原');
     } catch (e) { toast(e.message); }
   }
@@ -581,7 +593,7 @@
     let r = S.month && (kind === 'inc' ? S.month.incomes : S.month.records).find(x => x.id === id);
     if (!r && S.searchAll) r = (kind === 'inc' ? S.searchAll.incomes : S.searchAll.records).find(x => x.id === id);
     if (!r) {
-      if (kind === 'inc') return (location.hash = 'detail');
+      if (kind === 'inc') return go('detail');
       showState('載入中…');
       try { r = await api('tx', { id: id }); } catch (e) { return showState(e.message); }
     }
@@ -713,7 +725,7 @@
   }
 
   function bindForm() {
-    document.getElementById('back').onclick = () => { history.length > 1 ? history.back() : (location.hash = 'detail'); };
+    document.getElementById('back').onclick = () => { go('detail'); };
     if (!E.canEdit) return;
     const d = E.d;
 
@@ -826,7 +838,7 @@
       }
       patchRecord(E.kind, E.orig.id, rec, kindNew);
       toast(E.d.type !== E.kind ? (kindNew === 'inc' ? '已改成收入' : '已改成支出') : '已儲存');
-      history.length > 1 ? history.back() : (location.hash = 'detail');
+      go('detail');
     } catch (e) {
       btn.classList.remove('busy');
       updateSaveBtn();
@@ -842,7 +854,7 @@
     try {
       await api(kind === 'inc' ? 'delinc' : 'delete', { id: id });
       patchRecord(kind, id, null);
-      history.length > 1 ? history.back() : (location.hash = 'detail');
+      go('detail');
       toast('已刪除「' + (rec.item || '') + '」', { label: '復原', run: () => undoDelete(kind, id, rec) });
     } catch (e) { btn.disabled = false; toast(e.message); }
   }
@@ -907,7 +919,7 @@
         await api('toinst', { id: t.id, periods: periods });
         patchRecord('tx', t.id, null);
         toast('已改成 ' + periods + ' 期');
-        history.length > 1 ? history.back() : (location.hash = 'detail');
+        go('detail');
       } catch (e) { toast(e.message); }
     };
   }
@@ -954,7 +966,7 @@
       const ym = S.ym;
       api('report', { ym: ym }).then(d => {
         S.report = d; S.reportStale = false;
-        if (location.hash === '#analysis' && S.ym === ym) { const y = window.scrollY; drawAnalysis(); window.scrollTo(0, y); }
+        if (location.hash === '#analysis' && S.ym === ym) { const y = SC.scrollTop; drawAnalysis(); scrollToY(y); }
       }).catch(() => {});
     }
   }
@@ -1199,7 +1211,7 @@
     if (p && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#' + p);
 
     // 底部分頁
-    document.querySelectorAll('.tabbar button').forEach(b => b.onclick = () => { location.hash = b.dataset.tab; });
+    document.querySelectorAll('.tabbar button').forEach(b => b.onclick = () => { go(b.dataset.tab); });
 
     const cached = loadCache();
     if (cached) {
@@ -1225,7 +1237,7 @@
       window.addEventListener('hashchange', route);
       route();
     } else if ((location.hash === '' || location.hash === '#detail') && S.month) {
-      const y = window.scrollY; drawDetail(); window.scrollTo(0, y);
+      const y = SC.scrollTop; drawDetail(); scrollToY(y);
     } else {
       route();   // 停在其他分頁時，讓它用新的登入狀態背景更新
     }
