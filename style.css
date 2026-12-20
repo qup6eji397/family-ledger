@@ -1,0 +1,101 @@
+/* ============================================================
+ * 家庭記帳｜網頁樣式
+ * 與聊天室卡片一致：淺灰底、白色圓角卡片、主題色只用在最重要的色塊
+ * --accent 由程式依使用者的主題（灰綠／霧粉／萊姆）設定
+ * ============================================================ */
+:root {
+  --accent: #d9bcb8;      /* 主題色（預設霧粉） */
+  --bg: #f4f4f2;          /* 頁面底色 */
+  --card: #ffffff;        /* 卡片底色 */
+  --ink: #141414;         /* 主要文字 */
+  --sub: #6b6b6b;         /* 次要文字（對比度足夠） */
+  --line: #ececec;        /* 分隔線 */
+  --danger: #b3261e;      /* 刪除用紅色 */
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--ink);
+  font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif; }
+body { padding-bottom: 72px; }
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ---------- 版面 ---------- */
+main { max-width: 480px; margin: 0 auto; padding: 14px 14px 24px; }
+.card { background: var(--card); border-radius: 16px; padding: 14px 16px; margin-bottom: 12px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.muted { color: var(--sub); font-size: 13px; }
+
+/* ---------- 月份列 ---------- */
+.month-bar { display: flex; align-items: center; justify-content: space-between; }
+.month-bar h1 { font-size: 18px; margin: 0; }
+.month-bar .arrows button { padding: 6px 10px; font-size: 18px; color: var(--sub); }
+
+/* ---------- 本月結餘（主題色） ---------- */
+.hero { background: var(--accent); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
+.hero .label { font-size: 14px; font-weight: 600; }
+.hero .big { font-size: 40px; font-weight: 700; margin: 6px 0 10px; letter-spacing: .5px; }
+.hero .foot { display: flex; justify-content: space-between; font-size: 14px; }
+
+/* ---------- 待對帳提醒 ---------- */
+.notice { border: 1px dashed #cfcfcf; border-radius: 14px; padding: 11px 14px; margin-bottom: 12px;
+  display: flex; justify-content: space-between; font-size: 14px; background: #fff; }
+
+/* ---------- 篩選 ---------- */
+.chips { display: flex; gap: 8px; margin: 4px 0 12px; overflow-x: auto; }
+.chip { padding: 5px 13px; border-radius: 16px; background: #fff; font-size: 13px; white-space: nowrap; }
+.chip.on { background: var(--ink); color: #fff; }
+
+/* ---------- 每日群組 ---------- */
+.day { background: var(--card); border-radius: 16px; margin-bottom: 12px; overflow: hidden; }
+.day-head { display: flex; justify-content: space-between; padding: 11px 16px; color: var(--sub);
+  font-size: 13px; background: #fafafa; }
+.rec { display: flex; align-items: center; justify-content: space-between; padding: 11px 16px;
+  border-top: 1px solid var(--line); width: 100%; text-align: left; }
+.rec .cat { font-size: 12px; color: var(--sub); }
+.rec .item { font-size: 15px; margin-top: 2px; }
+.rec .amt { font-size: 17px; font-weight: 600; }
+.rec .amt.inc { color: #2e6b3f; }
+.rec .amt.off { color: var(--sub); text-decoration: line-through; font-weight: 400; }
+.tag { display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 8px; background: #eee;
+  color: #3a3a3a; margin-left: 6px; vertical-align: 1px; }
+.chev { color: #b5b5b5; margin-left: 6px; }
+
+/* ---------- 編輯頁 ---------- */
+.back { font-size: 13px; color: var(--sub); padding: 2px 0 10px; }
+.badge { background: var(--accent); font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; }
+.amount-big { font-size: 44px; font-weight: 700; margin: 8px 0 4px; }
+.amount-big small { font-size: 15px; font-weight: 400; margin-left: 4px; }
+.field { display: flex; justify-content: space-between; align-items: center; padding: 13px 0;
+  border-top: 1px solid var(--line); width: 100%; font-size: 15px; text-align: left; }
+.field .k { color: var(--sub); }
+.field.ro { cursor: default; }
+.btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.btn { background: #fff; border-radius: 22px; padding: 12px; text-align: center; font-size: 15px; width: 100%; }
+.btn.dark { background: var(--ink); color: #fff; font-weight: 600; }
+.btn.danger { background: #f6dede; color: var(--danger); }
+
+/* ---------- 底部分頁 ---------- */
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; height: 60px; background: #fff;
+  display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line);
+  padding-bottom: env(safe-area-inset-bottom); }
+.tabbar button { font-size: 12px; color: #8a8a8a; position: relative; }
+.tabbar button.on { color: var(--ink); font-weight: 700; }
+.tabbar button.on::before { content: ""; position: absolute; top: 6px; left: 50%; width: 22px; height: 3px;
+  margin-left: -11px; border-radius: 2px; background: var(--accent); }
+.tabbar button:disabled { opacity: .45; }
+
+/* ---------- 底部選單（編輯欄位用） ---------- */
+.sheet-mask { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: flex-end; z-index: 20; }
+.sheet { background: #fff; width: 100%; max-width: 480px; margin: 0 auto; border-radius: 18px 18px 0 0;
+  padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); max-height: 80vh; overflow-y: auto; }
+.sheet h3 { margin: 0 0 12px; font-size: 16px; }
+.sheet .group { font-size: 12px; color: var(--sub); margin: 12px 0 6px; }
+.opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.opt { background: #f1f1f1; border-radius: 18px; padding: 10px 4px; font-size: 14px; text-align: center; }
+.opt.on { background: var(--ink); color: #fff; }
+.sheet input { width: 100%; font-size: 18px; padding: 12px; border: 1px solid #ddd; border-radius: 12px; margin-bottom: 12px; }
+
+/* ---------- 狀態 ---------- */
+.state { text-align: center; padding: 60px 20px; color: var(--sub); }
+.toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); background: rgba(20,20,20,.88);
+  color: #fff; padding: 9px 16px; border-radius: 18px; font-size: 14px; z-index: 30; }
