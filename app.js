@@ -1619,7 +1619,16 @@
     if (!window.liff) return showState('請從 LINE 裡打開這個頁面');
 
     // 聊天室小按鈕用 ?p=頁面代號 打開（明細／分析／存款／我的）
-    const p = new URLSearchParams(location.search).get('p');
+    // LINE 第一次打開時，網址是 ?liff.state=%3Fp%3Dme，要等 liff.init 之後才會變成 ?p=me，
+    // 所以兩種都要看，不然會先畫出明細再跳到我的
+    const startPage = () => {
+      const q = new URLSearchParams(location.search);
+      let p = q.get('p');
+      const st = q.get('liff.state');
+      if (!p && st) p = new URLSearchParams(st.replace(/^[^?]*\?/, '')).get('p');
+      return ['detail', 'analysis', 'savings', 'me'].indexOf(p) >= 0 ? p : null;
+    };
+    const p = startPage();
     if (p && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#' + p);
 
     // 底部分頁
@@ -1636,6 +1645,11 @@
       await liff.init({ liffId: CFG.LIFF_ID });
       if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
       S.ready = true;
+      // liff.init 可能把網址換掉、hash 不見了，補回要開的頁面
+      if (p && location.hash.replace('#', '') !== p && !location.hash.startsWith('#' + p + '/')) {
+        history.replaceState(null, '', location.pathname + location.search + '#' + p);
+        if (cached) route();
+      }
       const b = await api('boot', { ym: S.ym });
       S.me = b.me;
       document.documentElement.style.setProperty('--accent', S.me.accent);   // 套用個人主題色
