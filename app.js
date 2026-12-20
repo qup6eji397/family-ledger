@@ -73,7 +73,7 @@
     return (d.getMonth() + 1) + '/' + String(d.getDate()).padStart(2, '0') + '（' + '日一二三四五六'[d.getDay()] + '）';
   }
   /** 整頁狀態訊息（載入中、錯誤） */
-  function showState(msg) { app.innerHTML = '<div class="state">' + esc(msg) + '</div>'; }
+  function showState(msg) { app.innerHTML = '<div class="state">' + esc(msg) + '</div>'; app.classList.remove('skel'); document.querySelectorAll('body > .savebar').forEach(b => b.remove()); }
 
   /* ==========================================================
    * 呼叫 Apps Script
@@ -135,14 +135,45 @@
    * ========================================================== */
   const ANIM_ON = !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   function mount(html) {
+    const fromSkel = app.classList.contains('skel');
     app.innerHTML = html;
-    app.classList.remove('loading');
-    const a = S.nextAnim;
+    app.classList.remove('loading', 'skel');
+    placeBar();
+    let a = S.nextAnim;
     S.nextAnim = null;
+    if (!a && fromSkel) a = 'swap';     // 從骨架換成真正內容：輕輕淡入
     if (!a || !ANIM_ON) return;
-    app.classList.remove('in-r', 'in-l', 'in-f');
+    app.classList.remove('in-r', 'in-l', 'in-f', 'swap');
     void app.offsetWidth;            // 強制重新計算，讓動畫可以重播
     app.classList.add(a);
+  }
+
+  /**
+   * 底部按鈕列（返回／儲存）移到頁面外面。
+   * 留在 #app 裡的話，換頁動畫期間 iPhone 會把它算在頁面裡，按鈕會先出現在內容下面、動畫結束才掉到底部
+   */
+  function placeBar() {
+    document.querySelectorAll('body > .savebar').forEach(b => b.remove());
+    const bar = app.querySelector('.savebar');
+    if (bar) document.body.appendChild(bar);
+  }
+
+  /**
+   * 還沒有資料時顯示灰色骨架（不顯示「載入中」文字），資料到了直接換上
+   * kind：list（列表頁）／form（表單頁）／page（一般頁）
+   */
+  function showSkeleton(kind) {
+    const line = w => '<i class="sk" style="width:' + w + '"></i>';
+    const card = rows => '<div class="card sk-card">' + rows + '</div>';
+    let h;
+    if (kind === 'list') h = card(Array(6).fill('<div class="sk-row">' + line('18px') + line('40%') + '</div>').join(''));
+    else if (kind === 'form') h = card('<div class="sk-row">' + line('30%') + line('25%') + '</div><div class="sk-row">' + line('25%') + line('35%') + '</div>') + card(line('20%') + '<i class="sk big"></i>');
+    else h = card(line('35%') + '<i class="sk big"></i>' + line('60%')) + card(Array(4).fill('<div class="sk-row">' + line('45%') + line('20%') + '</div>').join(''));
+    const keep = S.nextAnim;
+    mount(h);
+    S.nextAnim = null;
+    app.classList.add('skel');
+    void keep;
   }
 
   /** 數字從舊值滾動到新值（結餘、收入、支出） */
@@ -290,7 +321,7 @@
     const hasCache = useCache !== false && S.month && S.month.ym === S.ym;
     if (!hasCache) {
       // 已經有畫面時只把列表變淡，不整頁換成「載入中」
-      if (app.querySelector('.hero')) app.classList.add('loading'); else showState('載入中…');
+      if (app.querySelector('.hero')) app.classList.add('loading'); else showSkeleton('page');
       try { S.month = await api('month', { ym: S.ym, who: 'all' }); S.monthStale = false; S.monthCache[S.ym] = S.month; }
       catch (e) { app.classList.remove('loading'); return toast(e.message); }
     }
@@ -616,11 +647,11 @@
     if (!r && S.searchAll) r = (kind === 'inc' ? S.searchAll.incomes : S.searchAll.records).find(x => x.id === id);
     if (!r) {
       if (kind === 'inc') return go(S.formFrom || 'detail');
-      showState('載入中…');
+      showSkeleton('form');
       try { r = await api('tx', { id: id }); } catch (e) { return showState(e.message); }
     }
     if (!S.options) {
-      if (!S.optionsP) showState('載入中…');
+      if (!S.optionsP) showSkeleton('form');
       try { await loadOptions(); } catch (e) { return showState(e.message); }
     }
     E.kind = kind;
@@ -960,7 +991,7 @@
     if (S.month && S.month.ym !== S.ym && S.monthCache[S.ym]) S.month = S.monthCache[S.ym];
     const hasMonth = useCache !== false && S.month && S.month.ym === S.ym;
     if (!hasMonth) {
-      if (app.querySelector('.hero')) app.classList.add('loading'); else showState('載入中…');
+      if (app.querySelector('.hero')) app.classList.add('loading'); else showSkeleton('page');
       try { S.month = await api('month', { ym: S.ym, who: 'all' }); S.monthStale = false; S.monthCache[S.ym] = S.month; }
       catch (e) { app.classList.remove('loading'); return toast(e.message); }
     }
@@ -1141,7 +1172,7 @@
    * ========================================================== */
   async function renderSavings(data) {
     if (!data) {
-      showState('載入中…');
+      showSkeleton('page');
       try { data = await api('savings'); S.savingsFresh = true; } catch (e) { return showState(e.message); }
     }
     const d = S.savings = data;
@@ -1256,19 +1287,19 @@
   ];
   // 列表前面的小圖示（線條風格）
   const ICON = {
-    cat: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
-    acct: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/>',
-    theme: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16" />',
-    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20h4"/>',
-    code: '<path d="M4 6v12M7 6v12M10 6v12M14 6v12M18 6v12M20 6v12"/>',
-    pay: '<path d="M12 3v18M16 7H10a3 3 0 0 0 0 6h4a3 3 0 0 1 0 6H8"/>',
-    help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 .5c0 1.5-2.5 2-2.5 3.5M12 17h.01"/>'
+    cat: '<rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/>',
+    acct: '<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M3.5 9.5h17"/>',
+    theme: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>',
+    bell: '<path d="M6.5 15.5V11a5.5 5.5 0 0 1 11 0v4.5l1.8 2H4.7zM10 20h4"/>',
+    code: '<path d="M4.5 5.5v13M7.5 5.5v13M11 5.5v13M14 5.5v13M17 5.5v13M19.5 5.5v13"/>',
+    pay: '<circle cx="12" cy="12" r="8.5"/><path d="M14.5 9.3c-.4-.8-1.4-1.3-2.5-1.3-1.5 0-2.5.8-2.5 1.9 0 2.6 5 1.3 5 4.1 0 1.1-1.1 2-2.5 2-1.2 0-2.2-.6-2.6-1.4M12 6.5v1.5M12 16v1.5"/>',
+    help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.9.6c0 1.6-2.5 2-2.5 3.6M12 16.6h.01"/>'
   };
   const ic = k => '<svg class="li-ic" viewBox="0 0 24 24">' + ICON[k] + '</svg>';
 
   async function renderMe(data) {
     if (!data) {
-      showState('載入中…');
+      showSkeleton('page');
       try { data = await api('mine'); S.mineFresh = true; } catch (e) { return showState(e.message); }
     }
     const d = S.mine = data;
@@ -1345,7 +1376,7 @@
   /* ---------- 管理分類（可以拖拉排序） ---------- */
   async function renderCats() {
     if (!S.cats) {
-      showState('載入中…');
+      showSkeleton('list');
       try { S.cats = await api('cats'); } catch (e) { return showState(e.message); }
     }
     let html = '<div class="hint">拖動左邊的 ≡ 調整分類順序，順序也會套用到編輯時的選項</div>';
@@ -1461,7 +1492,7 @@
   /* ---------- 管理帳戶 ---------- */
   async function renderAccts() {
     if (!S.accts) {
-      showState('載入中…');
+      showSkeleton('list');
       try { S.accts = await api('accts'); } catch (e) { return showState(e.message); }
     }
     const groups = {};
@@ -1629,6 +1660,8 @@
     api('savings').then(d => { S.savings = d; S.savingsFresh = true; }).catch(() => {});
     api('mine').then(d => { S.mine = d; S.mineFresh = true; }).catch(() => {});
     loadOptions().catch(() => {});   // 編輯頁要用的分類、帳戶選項
+    api('cats').then(d => { S.cats = d; }).catch(() => {});     // 管理分類
+    api('accts').then(d => { S.accts = d; }).catch(() => {});   // 管理帳戶
   }
 
   start();
