@@ -475,3 +475,32 @@ input[type="search"]::-webkit-search-results-button { -webkit-appearance: none; 
 .tr-dot { opacity: 0; }
 .tr-dot.show { opacity: 1; transition: opacity .3s; }
 @media (prefers-reduced-motion: reduce) { .tr-line { stroke-dashoffset: 0; } .tr-area { opacity: .35; } .tr-dot { opacity: 1; } }
+
+/* ---------- 各頁骨架：位置跟真正的版面一樣 ---------- */
+.sk-col { flex: 1; min-width: 0; }
+.sk.h16 { height: 16px; }
+.sk.thin { height: 9px; }
+.sk.mid { height: 22px; }
+.sk.sq { width: 34px; height: 34px; border-radius: 10px; flex: 0 0 auto; }
+.sk.pill { height: 22px; border-radius: 11px; }
+.sk.box { height: 30px; border-radius: 10px; }
+.sk.ic { width: 22px; height: 22px; border-radius: 6px; flex: 0 0 auto; display: inline-block; margin-right: 12px; vertical-align: middle; }
+.sk-row .sk-col .sk.ic + .sk { display: inline-block; vertical-align: middle; }
+.sk.av { width: 52px; height: 52px; border-radius: 50%; flex: 0 0 auto; }
+.sk.dot { width: 30px; height: 30px; border-radius: 50%; flex: 0 0 auto; }
+.sk.chart { height: 130px; border-radius: 10px; margin-top: 12px; }
+.sk.ctr { margin-left: auto; margin-right: auto; }
+.sk.btnsk { height: 48px; border-radius: 14px; margin-top: 4px; }
+.sk-mb { padding: 10px 16px; }
+.sk-head { padding-bottom: 12px; }
+.sk-strip { padding: 12px 16px; background: #fafafa; }
+.sk-prof { justify-content: flex-start; gap: 14px; }
+.sk-dots { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 0; }
+.sk-legend { justify-content: center; gap: 10px; border-top: 0 !important; }
+.sk-hero { background: var(--accent); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
+.sk-hero .sk { background: linear-gradient(90deg, rgba(255,255,255,.32) 25%, rgba(255,255,255,.55) 45%, rgba(255,255,255,.32) 65%); background-size: 300% 100%; }
+.sk-hero .sk-row { border-top: 0 !important; padding: 2px 0; }
+.sk-seg { height: 40px; border-radius: 12px; background: #fff; margin-bottom: 12px; }
+.sk-ring { width: 170px; height: 170px; margin: 10px auto; border-radius: 50%; border: 28px solid #ececec; animation: skPulse 1.3s ease-in-out infinite; }
+.sk-ring.small { width: 112px; height: 112px; border-width: 12px; margin: 14px auto 10px; }
+@keyframes skPulse { 50% { opacity: .55; } }

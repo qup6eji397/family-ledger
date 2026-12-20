@@ -79,9 +79,13 @@
    * 呼叫 Apps Script
    * 用 text/plain 送出，瀏覽器就不會先發跨網域預檢（Apps Script 不支援）
    * ========================================================== */
+  // 登入完成的訊號：start() 裡 liff.init 成功後呼叫 readyDone()
+  let readyDone;
+  const READY = new Promise(r => { readyDone = r; });
+
   async function api(name, params) {
-    // LIFF 還沒初始化好（正在顯示快取畫面）時不送請求，等 boot 之後再更新
-    if (!S.ready) throw new Error('尚未登入');
+    // LIFF 還沒初始化好（正在顯示快取或骨架）時先等登入完成再送出
+    if (!S.ready) await READY;
     const body = Object.assign({ api: name, idToken: liff.getIDToken() }, params || {});
     const res = await fetch(CFG.API_URL, {
       method: 'POST',
@@ -163,17 +167,43 @@
    * kind：list（列表頁）／form（表單頁）／page（一般頁）
    */
   function showSkeleton(kind) {
-    const line = w => '<i class="sk" style="width:' + w + '"></i>';
-    const card = rows => '<div class="card sk-card">' + rows + '</div>';
+    // 每一頁都有跟真正版面一樣位置的灰色色塊，資料一到就直接換上去
+    const ln = (w, c) => '<i class="sk' + (c ? ' ' + c : '') + '" style="width:' + w + '"></i>';
+    const card = (rows, c) => '<div class="card sk-card' + (c ? ' ' + c : '') + '">' + rows + '</div>';
+    const row = (l, r) => '<div class="sk-row"><div class="sk-col">' + l + '</div>' + r + '</div>';
+    const monthBar = card(row(ln('42%', 'h16'), '<i class="sk sq"></i>'), 'sk-mb');
+    const hero = '<div class="sk-hero">' + ln('22%') + ln('48%', 'big') + '<div class="sk-row">' + ln('26%') + ln('26%') + '</div></div>';
+    const listCard = n => card('<div class="sk-row sk-head">' + ln('30%') + ln('18%') + '</div>' +
+      Array(n).fill(row(ln('40%') + ln('62%', 'thin'), ln('22%'))).join(''));
     let h;
-    if (kind === 'list') h = card(Array(6).fill('<div class="sk-row">' + line('18px') + line('40%') + '</div>').join(''));
-    else if (kind === 'form') h = card('<div class="sk-row">' + line('30%') + line('25%') + '</div><div class="sk-row">' + line('25%') + line('35%') + '</div>') + card(line('20%') + '<i class="sk big"></i>');
-    else h = card(line('35%') + '<i class="sk big"></i>' + line('60%')) + card(Array(4).fill('<div class="sk-row">' + line('45%') + line('20%') + '</div>').join(''));
-    const keep = S.nextAnim;
+    if (kind === 'detail') h = monthBar + hero + card(row(ln('46%'), ''), 'sk-strip') + listCard(3) + listCard(2) + listCard(2);
+    else if (kind === 'analysis') h = monthBar + hero + '<div class="sk-seg"></div>' +
+      card('<div class="sk-ring"></div><div class="sk-row sk-legend">' + ln('18%') + ln('18%') + ln('18%') + ln('18%') + '</div>') +
+      card(Array(4).fill(row(ln('35%'), ln('24%'))).join(''));
+    else if (kind === 'savings') h = '<div class="sk-hero">' + '<div class="sk-row">' + ln('22%') + ln('16%') + '</div><div class="sk-row">' + ln('50%', 'big') + ln('22%', 'mid') + '</div><div class="sk-row">' + ln('28%') + ln('34%') + '</div></div>' +
+      card(row(ln('26%'), '') + '<div class="sk-ring small"></div>' + ln('34%', 'ctr') + ln('46%', 'ctr thin')) +
+      card(row(ln('30%'), ln('16%')) + '<i class="sk chart"></i>');
+    else if (kind === 'me') h = card('<div class="sk-row sk-prof"><i class="sk av"></i><div class="sk-col">' + ln('30%') + ln('48%', 'thin') + '</div></div>') +
+      card(row(ln('24%'), ln('36%')) + Array(2).fill('<div class="sk-dots">' + ln('36px') + Array(7).fill('<i class="sk dot"></i>').join('') + '</div>').join('')) +
+      card(Array(2).fill(row('<i class="sk ic"></i>' + ln('40%'), ln('16%'))).join('')) +
+      card(Array(4).fill(row('<i class="sk ic"></i>' + ln('40%'), ln('22%'))).join(''));
+    else if (kind === 'form') h = card(row(ln('22%'), ln('26%', 'pill')) + '<i class="sk big" style="width:45%"></i>') +
+      card(Array(3).fill(row(ln('18%'), ln('38%', 'box'))).join('')) +
+      card(Array(3).fill(row(ln('18%'), ln('30%', 'box'))).join('')) +
+      '<i class="sk btnsk"></i>';
+    else if (kind === 'list') h = card(Array(7).fill(row('<i class="sk ic"></i>' + ln('42%'), ln('12%'))).join(''));
+    else h = monthBar + hero + listCard(4);
     mount(h);
     S.nextAnim = null;
     app.classList.add('skel');
-    void keep;
+  }
+
+  /** 依網址決定要用哪一種骨架 */
+  function skelKind(hash) {
+    const h = (hash || '').replace(/^#/, '') || 'detail';
+    if (h.startsWith('edit/') || h.startsWith('inc/') || h.startsWith('me/field') || h.startsWith('me/cat/') || h.startsWith('me/acct/')) return 'form';
+    if (h.startsWith('me/')) return 'list';
+    return ['detail', 'analysis', 'savings', 'me'].indexOf(h) >= 0 ? h : 'detail';
   }
 
   /** 數字從舊值滾動到新值（結餘、收入、支出） */
@@ -329,7 +359,7 @@
     const hasCache = useCache !== false && S.month && S.month.ym === S.ym;
     if (!hasCache) {
       // 已經有畫面時只把列表變淡，不整頁換成「載入中」
-      if (app.querySelector('.hero')) app.classList.add('loading'); else showSkeleton('page');
+      if (app.querySelector('.hero') && !app.classList.contains('skel')) app.classList.add('loading'); else showSkeleton(skelKind(location.hash));
       try { S.month = await api('month', { ym: S.ym, who: 'all' }); S.monthStale = false; S.monthCache[S.ym] = S.month; }
       catch (e) { app.classList.remove('loading'); return toast(e.message); }
     }
@@ -1033,7 +1063,7 @@
     if ((!S.month || S.month.ym !== S.ym) && S.monthCache[S.ym]) S.month = S.monthCache[S.ym];
     const hasMonth = useCache !== false && S.month && S.month.ym === S.ym;
     if (!hasMonth) {
-      if (app.querySelector('.hero')) app.classList.add('loading'); else showSkeleton('page');
+      if (app.querySelector('.hero') && !app.classList.contains('skel')) app.classList.add('loading'); else showSkeleton(skelKind(location.hash));
       try { S.month = await api('month', { ym: S.ym, who: 'all' }); S.monthStale = false; S.monthCache[S.ym] = S.month; }
       catch (e) { app.classList.remove('loading'); return toast(e.message); }
     }
@@ -1242,7 +1272,7 @@
    * ========================================================== */
   async function renderSavings(data) {
     if (!data) {
-      showSkeleton('page');
+      showSkeleton('savings');
       try { data = await api('savings'); S.savingsFresh = true; } catch (e) { return showState(e.message); }
     }
     const d = S.savings = data;
@@ -1283,9 +1313,9 @@
 
     // ③ 近 6 個月存款走勢
     const hist = (d.history || []).filter(h => h.total != null);
-    html += '<div class="card sv-trend"><div class="row"><div class="sec" style="margin:0">近 6 個月存款</div>' +
+    html += '<div class="card sv-trend"><div class="row"><div class="sec" style="margin:0">存錢走勢圖</div><span class="muted" style="font-size:12px;margin-left:6px;margin-right:auto">近 12 個月</span>' +
       (hist.length > 1 ? '<span class="num sv-delta">' + (hist[hist.length - 1].total - hist[0].total >= 0 ? '+' : '−') + money(Math.abs(hist[hist.length - 1].total - hist[0].total)) + '</span>' : '') + '</div>' +
-      (hist.length > 1 ? trendSvg(d.history) : '<div class="muted" style="text-align:center;padding:26px 0">每個月更新一次餘額，這裡就會畫出走勢</div>') + '</div>';
+      (hist.length > 1 ? trendSvg(d.history) : '<div class="muted" style="text-align:center;padding:26px 0">每個月更新一次餘額，這裡就會畫出一整年的走勢</div>') + '</div>';
 
     html += '<div class="btns"><button class="btn dark" id="upd">更新餘額</button>' +
       '<button class="btn" id="addgoal"' + (d.goals.length >= d.maxGoals ? ' disabled style="opacity:.4"' : '') + '>新增目標</button></div>' +
@@ -1352,7 +1382,9 @@
     const pts = history.map((h, i) => h.total == null ? null : [x(i), y(h.total)]).filter(Boolean);
     const path = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
     const area = path + ' L' + pts[pts.length - 1][0].toFixed(1) + ' ' + H + ' L' + pts[0][0].toFixed(1) + ' ' + H + ' Z';
-    const labels = history.map((h, i) => '<text x="' + x(i) + '" y="' + (H + 16) + '" text-anchor="middle" font-size="10" fill="#8a8a8a">' + Number(h.ym.slice(5)) + '月</text>').join('');
+    // 12 個月擠不下全部的字，隔一個月標一次，最後一個月一定標
+    const labels = history.map((h, i) => (history.length > 7 && (history.length - 1 - i) % 2) ? '' :
+      '<text x="' + x(i) + '" y="' + (H + 16) + '" text-anchor="middle" font-size="10" fill="#8a8a8a">' + Number(h.ym.slice(5)) + '月</text>').join('');
     const dots = pts.map((p, i) => '<circle class="tr-dot" cx="' + p[0] + '" cy="' + p[1] + '" r="' + (i === pts.length - 1 ? 4.5 : 3) + '" fill="' + (i === pts.length - 1 ? 'var(--ink)' : '#fff') + '" stroke="var(--ink)" stroke-width="1.5" style="transition-delay:' + (200 + i * 90) + 'ms"/>').join('');
     return '<svg class="trend" viewBox="0 0 ' + W + ' ' + (H + 22) + '">' +
       '<line x1="0" y1="' + H + '" x2="' + W + '" y2="' + H + '" stroke="#e6e6e6"/>' +
@@ -1445,7 +1477,7 @@
 
   async function renderMe(data) {
     if (!data) {
-      showSkeleton('page');
+      showSkeleton('me');
       try { data = await api('mine'); S.mineFresh = true; } catch (e) { return showState(e.message); }
     }
     const d = S.mine = data;
@@ -1767,15 +1799,28 @@
     // 聊天室小按鈕用 ?p=頁面代號 打開（明細／分析／存款／我的）
     // LINE 第一次打開時，網址是 ?liff.state=%3Fp%3Dme，要等 liff.init 之後才會變成 ?p=me，
     // 所以兩種都要看，不然會先畫出明細再跳到我的
+    // 聊天卡片上的「編輯」用 ?p=edit&id=交易ID 打開，直接進那一筆的編輯頁，返回時回到明細
     const startPage = () => {
-      const q = new URLSearchParams(location.search);
-      let p = q.get('p');
+      let q = new URLSearchParams(location.search);
       const st = q.get('liff.state');
-      if (!p && st) p = new URLSearchParams(st.replace(/^[^?]*\?/, '')).get('p');
+      if (!q.get('p') && st) q = new URLSearchParams(st.replace(/^[^?]*\?/, ''));
+      const p = q.get('p');
+      if (p === 'edit' && q.get('id')) { S.formFrom = 'detail'; return 'edit/' + encodeURIComponent(q.get('id')); }
       return ['detail', 'analysis', 'savings', 'me'].indexOf(p) >= 0 ? p : null;
     };
     const p = startPage();
     if (p && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#' + p);
+
+    // 一打開就先畫出這一頁的骨架，不會出現空白或閃一下別頁
+    showSkeleton(skelKind(location.hash));
+    {
+      // 骨架期間底部分頁也先亮在正確的那一頁；編輯頁先把分頁列收起來
+      const h0 = location.hash.replace(/^#/, '') || 'detail';
+      const sub0 = /^(edit|inc|me)\//.test(h0);
+      const tab0 = h0.startsWith('me/') ? 'me' : (sub0 ? 'detail' : h0);
+      document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab0));
+      document.body.classList.toggle('form-mode', /^(edit|inc)\//.test(h0));
+    }
 
     // 底部分頁
     document.querySelectorAll('.tabbar button').forEach(b => b.onclick = () => { go(b.dataset.tab); });
@@ -1791,6 +1836,7 @@
       await liff.init({ liffId: CFG.LIFF_ID });
       if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
       S.ready = true;
+      readyDone();
       // liff.init 可能把網址換掉、hash 不見了，補回要開的頁面
       if (p && location.hash.replace('#', '') !== p && !location.hash.startsWith('#' + p + '/')) {
         history.replaceState(null, '', location.pathname + location.search + '#' + p);
@@ -1810,6 +1856,8 @@
       route();
     } else if ((location.hash === '' || location.hash === '#detail') && S.month) {
       const y = SC.scrollTop; drawDetail(); scrollToY(y);
+    } else if (/^#(edit|inc)\//.test(location.hash) && E.orig && location.hash.endsWith(encodeURIComponent(E.orig.id))) {
+      // 已經用快取畫好編輯頁了，不重畫，避免把正在打的字洗掉
     } else {
       route();   // 停在其他分頁時，讓它用新的登入狀態背景更新
     }
