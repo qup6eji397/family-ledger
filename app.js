@@ -201,7 +201,7 @@
   /** 依網址決定要用哪一種骨架 */
   function skelKind(hash) {
     const h = (hash || '').replace(/^#/, '') || 'detail';
-    if (h.startsWith('edit/') || h.startsWith('inc/') || h.startsWith('me/field') || h.startsWith('me/cat/') || h.startsWith('me/acct/')) return 'form';
+    if (h.startsWith('edit/') || h.startsWith('inc/') || h.startsWith('me/field') || h.startsWith('me/cat/') || h.startsWith('me/acct/') || h.startsWith('me/bill/')) return 'form';
     if (h.startsWith('me/')) return 'list';
     return ['detail', 'analysis', 'savings', 'me'].indexOf(h) >= 0 ? h : 'detail';
   }
@@ -718,9 +718,22 @@
     let r = S.month && (kind === 'inc' ? S.month.incomes : S.month.records).find(x => x.id === id);
     if (!r && S.searchAll) r = (kind === 'inc' ? S.searchAll.incomes : S.searchAll.records).find(x => x.id === id);
     if (!r) {
-      if (kind === 'inc') return go(S.formFrom || 'detail');
       showSkeleton('form');
-      try { r = await api('tx', { id: id }); } catch (e) { return showState(e.message); }
+      if (kind === 'inc') {
+        // 收入：從聊天卡片直接打開時，手機上可能還沒有那個月的資料，抓那個月再找
+        try {
+          await READY;
+          const ms = [S.ym, thisMonth(), shiftMonth(thisMonth(), -1)];
+          for (const ym of ms) {
+            const m = S.monthCache[ym] || await api('month', { ym: ym });
+            r = (m.incomes || []).find(x => x.id === id);
+            if (r) break;
+          }
+        } catch (e) { return showState(e.message); }
+        if (!r) return showState('找不到這筆收入，可能已經刪除了');
+      } else {
+        try { r = await api('tx', { id: id }); } catch (e) { return showState(e.message); }
+      }
     }
     if (!S.options) {
       if (!S.optionsP) showSkeleton('form');
@@ -1471,6 +1484,7 @@
     bell: '<path d="M6.5 15.5V11a5.5 5.5 0 0 1 11 0v4.5l1.8 2H4.7zM10 20h4"/>',
     code: '<path d="M4.5 5.5v13M7.5 5.5v13M11 5.5v13M14 5.5v13M17 5.5v13M19.5 5.5v13"/>',
     pay: '<circle cx="12" cy="12" r="8.5"/><path d="M14.5 9.3c-.4-.8-1.4-1.3-2.5-1.3-1.5 0-2.5.8-2.5 1.9 0 2.6 5 1.3 5 4.1 0 1.1-1.1 2-2.5 2-1.2 0-2.2-.6-2.6-1.4M12 6.5v1.5M12 16v1.5"/>',
+    bill: '<path d="M6 3.5h12v17l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4z"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/>',
     help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.9.6c0 1.6-2.5 2-2.5 3.6M12 16.6h.01"/>'
   };
   const ic = k => '<svg class="li-ic" viewBox="0 0 24 24">' + ICON[k] + '</svg>';
@@ -1484,7 +1498,7 @@
     const wk = '一二三四五六日';
 
     let html = '<div class="card row" style="justify-content:flex-start"><span class="avatar">' + esc(d.name.slice(0, 1)) + '</span>' +
-      '<div><b style="font-size:17px">' + esc(d.name) + '</b><div class="muted" style="font-size:12px">' + esc(d.theme) + '・' + esc(d.remind) + '提醒</div></div></div>';
+      '<div><b style="font-size:17px">' + esc(d.name) + '</b><div class="muted" style="font-size:12px" id="meSub">' + esc(d.theme) + '・' + esc(d.remind) + '提醒</div></div></div>';
 
     html += '<div class="card"><div class="row"><div class="sec" style="margin:0">這週記帳</div><span class="muted" style="font-size:12px">記帳或按「今天沒花錢」都算</span></div>';
     d.week.forEach(u => {
@@ -1495,7 +1509,9 @@
 
     html += '<div class="grp-t">記帳設定</div><div class="card lst">' +
       '<button class="li-row" data-go="me/cats">' + ic('cat') + '<span>管理分類</span><span class="li-v">' + d.categories + ' 個</span><span class="chev">›</span></button>' +
-      '<button class="li-row" data-go="me/accts">' + ic('acct') + '<span>管理帳戶</span><span class="li-v">' + d.accounts + ' 個</span><span class="chev">›</span></button></div>';
+      '<button class="li-row" data-go="me/accts">' + ic('acct') + '<span>管理帳戶</span><span class="li-v">' + d.accounts + ' 個</span><span class="chev">›</span></button>' +
+      '<button class="li-row" data-go="me/bills">' + ic('bill') + '<span>繳費提醒</span><span class="li-v' + (d.bills && d.bills.soon ? ' hot' : '') + '">' +
+      (!d.bills || !d.bills.count ? '還沒設定' : d.bills.soon ? d.bills.soon + ' 筆快到期' : d.bills.count + ' 筆') + '</span><span class="chev">›</span></button></div>';
 
     html += '<div class="grp-t">個人設定</div><div class="card lst">' +
       '<div class="li-row">' + ic('theme') + '<span>主題色</span><span class="sw">' + THEMES.map(t =>
@@ -1510,12 +1526,8 @@
     mount(html);
 
     app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
-    app.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => { if (b.dataset.theme !== d.theme) saveMe('theme', b.dataset.theme, '主題色已換成' + b.dataset.theme); });
-    app.querySelectorAll('[data-remind]').forEach(b => b.onclick = () => {
-      if (b.dataset.remind === d.remind) return;
-      app.querySelectorAll('[data-remind]').forEach(x => x.classList.toggle('on', x === b));   // 先切過去，感覺比較快
-      saveMe('remind', b.dataset.remind, '提醒改成' + b.dataset.remind);
-    });
+    app.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => { if (b.dataset.theme !== d.theme) quickSetMe('theme', b.dataset.theme); });
+    app.querySelectorAll('[data-remind]').forEach(b => b.onclick = () => { if (b.dataset.remind !== d.remind) quickSetMe('remind', b.dataset.remind); });
   }
 
   /** 存個人設定；stay 為 true 時不重畫我的頁（子頁面自己處理） */
@@ -1530,6 +1542,36 @@
     } catch (e) { toast(e.message); return false; }
   }
 
+  /**
+   * 主題色、記帳提醒：按下去畫面立刻改好（顏色、上面的小字、提示），
+   * 再在背景存到試算表；存失敗才改回原本的樣子
+   */
+  function quickSetMe(field, value) {
+    const d = S.mine;
+    const old = { theme: d.theme, remind: d.remind, accent: S.me.accent };
+    const apply = (theme, remind, accent) => {
+      d.theme = theme; d.remind = remind;
+      if (accent) { S.me.accent = accent; document.documentElement.style.setProperty('--accent', accent); }
+      const sub = document.getElementById('meSub');
+      if (sub) sub.textContent = theme + '・' + remind + '提醒';
+      app.querySelectorAll('[data-theme]').forEach(x => x.classList.toggle('on', x.dataset.theme === theme));
+      app.querySelectorAll('[data-remind]').forEach(x => x.classList.toggle('on', x.dataset.remind === remind));
+    };
+    if (field === 'theme') {
+      const t = THEMES.find(x => x[0] === value);
+      apply(value, d.remind, t && t[1]);
+      toast('主題色換成' + value);
+    } else {
+      apply(d.theme, value, null);
+      toast(value === '關' ? '記帳提醒已關閉' : '記帳提醒改成' + value);
+    }
+    setTimeout(persist, 0);
+    S.meSaving = (S.meSaving || Promise.resolve()).then(() => api('setme', { field: field, value: value })).then(r => {
+      if (r.accent) S.me.accent = r.accent;
+      Object.assign(S.mine, r);
+    }).catch(e => { apply(old.theme, old.remind, old.accent); toast('沒有存到：' + e.message); });
+  }
+
   /* ---------- 子頁面路由 ---------- */
   function renderMeSub(path) {
     const [p1, p2] = [path.split('/')[1], decodeURIComponent(path.split('/').slice(2).join('/'))];
@@ -1539,6 +1581,8 @@
     if (p1 === 'acct') return renderAcctEdit(p2);
     if (p1 === 'field') return renderField(p2);
     if (p1 === 'help') return renderHelp();
+    if (p1 === 'bills') return renderBills();
+    if (p1 === 'bill') return renderBillEdit(p2);
     go('me');
   }
 
@@ -1747,6 +1791,146 @@
     };
   }
 
+  /* ==========================================================
+   * 繳費提醒：清單（還沒繳照到期日排、這個月已繳）＋新增／修改
+   * ========================================================== */
+  const WEEK = '日一二三四五六';
+  const leftLabel = n => n == null ? '' : n < 0 ? '過期 ' + (-n) + ' 天' : n === 0 ? '今天到期' : '剩 ' + n + ' 天';
+
+  async function renderBills() {
+    if (!S.bills) {
+      showSkeleton('list');
+      try { S.bills = await api('bills'); } catch (e) { return showState(e.message); }
+    }
+    const B = S.bills;
+    const f = S.billWho || '全部';
+    const pass = b => f === '全部' || b.who === f;
+    const row = (b, done) => {
+      const dt = done ? b.paid : b.due;
+      const d = new Date(dt + 'T00:00:00');
+      const chip = done ? '已繳' : (b.soon || b.left < 0 ? leftLabel(b.left) : (d.getMonth() + 1) + '/' + d.getDate());
+      return '<button class="bl' + (done ? ' done' : '') + '" data-bill="' + esc(b.id) + '"><span class="bl-d"><b>' + d.getDate() + '</b><small>週' + WEEK[d.getDay()] + '</small></span>' +
+        '<span class="bl-n"><span>' + esc(b.name) + (done ? ' ✓' : '') + '</span><small class="muted">' + esc([b.who, b.cycle, b.account].filter(Boolean).join('・')) + '</small></span>' +
+        '<span class="bl-r"><b class="num">' + (b.amount == null ? '不固定' : money(b.amount)) + '</b><i class="bl-c' + (!done && (b.soon || b.left < 0) ? ' hot' : '') + '">' + chip + '</i></span></button>';
+    };
+    const unpaid = B.unpaid.filter(pass), paid = B.paid.filter(pass);
+    const ym = thisMonth();
+    let html = '<div class="hero"><div class="label">' + Number(ym.slice(5)) + ' 月還要繳</div><div class="big num" id="blTotal">' + money(B.monthLeft) + '</div>' +
+      '<div class="foot" style="font-size:13px"><span>' + (B.monthLeftCount ? B.monthLeftCount + ' 筆還沒繳' + (B.unpaid.filter(x => x.amount == null && x.due.slice(0, 7) <= ym).length ? '（含金額不固定）' : '') : '這個月都繳完了') + '</span><span>' + (B.paid.length ? '已繳 ' + B.paid.length + ' 筆 ' + money(B.monthPaid) : '') + '</span></div></div>';
+    html += '<div class="seg2 bl-f">' + ['全部'].concat(B.users, ['共同']).map(x => '<button class="' + (x === f ? 'on' : '') + '" data-bw="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>';
+    if (!B.list.length) {
+      html += '<div class="card"><div class="muted" style="text-align:center;padding:24px 0;line-height:1.8">還沒有繳費提醒<br>車貸、電話費、牌照稅、信用卡帳單…<br>按下面「＋ 新增繳費」加進來</div></div>';
+    } else {
+      html += '<div class="card bl-card"><div class="sec">還沒繳</div>' + (unpaid.length ? unpaid.map(b => row(b, false)).join('') : '<div class="muted" style="padding:12px 0">沒有</div>') + '</div>';
+      if (paid.length) html += '<div class="card bl-card"><div class="sec">這個月已繳</div>' + paid.map(b => row(b, true)).join('') + '</div>';
+    }
+    html += subBar('＋ 新增繳費', 'add');
+    mount(html);
+    document.getElementById('back').onclick = () => go('me');
+    document.getElementById('add').onclick = () => go('me/bill/');
+    app.querySelectorAll('[data-bill]').forEach(b => b.onclick = () => go('me/bill/' + encodeURIComponent(b.dataset.bill)));
+    app.querySelectorAll('[data-bw]').forEach(b => b.onclick = () => { S.billWho = b.dataset.bw; const y = SC.scrollTop; S.nextAnim = null; renderBills(); scrollToY(y); });
+  }
+
+  /** 新增或修改一筆繳費 */
+  async function renderBillEdit(id) {
+    if (!S.bills) {
+      showSkeleton('form');
+      try { S.bills = await api('bills'); } catch (e) { return showState(e.message); }
+    }
+    const B = S.bills;
+    const b = id ? B.list.find(x => x.id === id) : null;
+    if (id && !b) return go('me/bills');
+    const d = b ? Object.assign({}, b) : { name: '', amount: null, cycle: '每月', month: thisMonth().slice(5) * 1, day: '', who: S.me.name, account: '', lead: 3, record: false, category: '' };
+    d.fixed = d.amount != null || !b;
+    const LEADS = { 0: '當天', 1: '1 天前', 3: '3 天前', 7: '7 天前' };
+    const row = (key, label, val) => '<button class="frow" data-acc="' + key + '"><span class="k">' + label + '</span><span class="v" id="v-' + key + '">' + esc(val) + '</span><i class="chev-d"></i></button>';
+    const monthLabel = () => d.cycle === '每年' ? '哪個月繳' : '其中一個要繳的月份';
+    let html = '<div class="form">';
+    if (b) html += '<div class="card f info"><div class="frow"><span class="k">下一期</span><span class="v">' + (b.due ? b.due.slice(5).replace('-', '/') + '（' + leftLabel(b.left) + '）' : '—') + '</span></div>' +
+      (b.paid ? '<div class="frow"><span class="k">上次繳</span><span class="v">' + b.paid.slice(5).replace('-', '/') + ' 那期</span></div>' : '') + '</div>';
+    html += '<div class="card f"><div class="k" style="padding:14px 0 8px;font-weight:700">名稱</div><input id="bname" class="tin" type="text" maxlength="20" placeholder="例如 車貸、中華電信、牌照稅" value="' + esc(d.name) + '">' +
+      '<div class="k" style="padding:2px 0 8px;font-weight:700">金額</div>' + optGrid(['固定金額', '每次不一樣'], d.fixed ? '固定金額' : '每次不一樣', 'fx').replace('class="opts"', 'class="opts two"') +
+      '<div class="acc' + (d.fixed ? ' open' : '') + '" id="amtWrap"><div><label class="frow"><span class="k">每期</span><span class="amtbox"><input id="bamt" inputmode="numeric" pattern="[0-9]*" value="' + (d.amount || '') + '" placeholder="0" style="font-size:20px;width:6em;text-align:right"><span class="muted">元</span></span></label></div></div></div>';
+    html += '<div class="card f">' +
+      row('cycle', '多久繳一次', d.cycle) + '<div class="acc" id="acc-cycle"><div>' + optGrid(B.cycles, d.cycle, 'cy') + '</div></div>' +
+      '<div class="acc' + (d.cycle !== '每月' ? ' open' : '') + '" id="monWrap"><div>' + row('mon', '<span id="monK">' + monthLabel() + '</span>', (d.month || 1) + ' 月') +
+      '<div class="acc" id="acc-mon"><div>' + optGrid(Array.from({ length: 12 }, (_, i) => (i + 1) + ' 月'), (d.month || 1) + ' 月', 'mo').replace('class="opts"', 'class="opts four"') + '</div></div></div></div>' +
+      '<label class="frow"><span class="k">幾號到期</span><span class="amtbox"><input id="bday" inputmode="numeric" pattern="[0-9]*" value="' + (d.day || '') + '" placeholder="例如 25" style="font-size:18px;width:4em;text-align:right"><span class="muted">號</span></span></label>' +
+      row('who', '誰要繳', d.who) + '<div class="acc" id="acc-who"><div>' + optGrid(B.users.concat(['共同']), d.who, 'wh') + '</div></div>' +
+      row('acct', '從哪裡付', d.account || '不指定') + '<div class="acc" id="acc-acct"><div>' + optGrid(['不指定'].concat(B.accounts), d.account || '不指定', 'ac') + '</div></div>' +
+      '</div>';
+    html += '<div class="card f"><div class="k" style="padding:14px 0 8px;font-weight:700">提前提醒（早上 8 點推到 LINE）</div>' +
+      optGrid(Object.keys(LEADS).map(k => LEADS[k]), LEADS[d.lead] || '3 天前', 'ld').replace('class="opts"', 'class="opts four"') +
+      '<button class="frow" id="recT"><span class="li-2"><span>繳完自動記一筆支出</span><small class="muted">金額每次不一樣、信用卡帳單建議關掉，避免重複記</small></span><i class="tg' + (d.record ? ' on' : '') + '"></i></button>' +
+      '<div class="acc' + (d.record ? ' open' : '') + '" id="catWrap"><div>' + row('cat', '分類', d.category || '其他') +
+      '<div class="acc" id="acc-cat"><div>' + optGrid(B.categories, d.category || '其他', 'ct') + '</div></div></div></div></div>';
+    if (b) html += '<button class="btn dark" id="paid" style="width:100%;margin-bottom:10px">這期繳好了</button><button class="btn danger" id="del" style="width:100%">刪除這筆繳費</button>';
+    html += '</div>' + subBar('儲存', 'save', !!b);
+    mount(html);
+
+    const save = document.getElementById('save');
+    const val = () => ({
+      id: b ? b.id : '', name: document.getElementById('bname').value.trim(),
+      amount: d.fixed ? document.getElementById('bamt').value : '', cycle: d.cycle, month: d.month, day: document.getElementById('bday').value,
+      who: d.who, account: d.account, lead: d.lead, record: d.record, category: d.category
+    });
+    const snap = JSON.stringify(val());
+    const upd = () => { const v = val(); save.disabled = !v.name || !v.day || (d.fixed && !v.amount) || (b && JSON.stringify(v) === snap); };
+    app.querySelectorAll('[data-acc]').forEach(x => x.onclick = () => toggleAcc(x.dataset.acc));
+    const pick = (attr, fn) => app.querySelectorAll('[data-' + attr + ']').forEach(x => x.onclick = () => {
+      app.querySelectorAll('[data-' + attr + ']').forEach(y => y.classList.toggle('on', y === x));
+      fn(x.dataset[attr]);
+      upd();
+    });
+    const close = () => setTimeout(() => toggleAcc(null), ANIM_ON ? 120 : 0);
+    pick('fx', v => { d.fixed = v === '固定金額'; document.getElementById('amtWrap').classList.toggle('open', d.fixed); });
+    pick('cy', v => { d.cycle = v; document.getElementById('v-cycle').textContent = v; document.getElementById('monWrap').classList.toggle('open', v !== '每月'); document.getElementById('monK').textContent = monthLabel(); close(); });
+    pick('mo', v => { d.month = parseInt(v, 10); document.getElementById('v-mon').textContent = v; close(); });
+    pick('wh', v => { d.who = v; document.getElementById('v-who').textContent = v; close(); });
+    pick('ac', v => { d.account = v === '不指定' ? '' : v; document.getElementById('v-acct').textContent = v; close(); });
+    pick('ld', v => { d.lead = Number(Object.keys(LEADS).find(k => LEADS[k] === v)); });
+    pick('ct', v => { d.category = v; document.getElementById('v-cat').textContent = v; close(); });
+    document.getElementById('recT').onclick = () => {
+      d.record = !d.record;
+      document.querySelector('#recT .tg').classList.toggle('on', d.record);
+      document.getElementById('catWrap').classList.toggle('open', d.record);
+      if (d.record && !d.category) d.category = '其他';
+      upd();
+    };
+    const amt = document.getElementById('bamt'), day = document.getElementById('bday');
+    amt.oninput = () => { amt.value = amt.value.replace(/[^\d]/g, '').slice(0, 8); upd(); };
+    day.oninput = () => { day.value = day.value.replace(/[^\d]/g, '').slice(0, 2); upd(); };
+    document.getElementById('bname').oninput = upd;
+    if (!b) setTimeout(() => document.getElementById('bname').focus(), 320);
+    upd();
+    document.getElementById('back').onclick = () => go('me/bills');
+    const done = (r, msg) => { S.bills = r; if (S.mine) S.mine.bills = { count: r.list.length, soon: r.soon }; toast(msg); go('me/bills'); };
+    save.onclick = async () => {
+      save.disabled = true; save.classList.add('busy');
+      try { done(await api('billsave', { data: val() }), b ? '已儲存' : '已新增繳費提醒'); }
+      catch (e) { save.classList.remove('busy'); upd(); toast(e.message); }
+    };
+    if (b) {
+      const pd = document.getElementById('paid');
+      pd.onclick = async () => {
+        pd.disabled = true; pd.classList.add('busy');
+        try {
+          const r = await api('billpaid', { id: b.id });
+          S.bills = r; if (S.mine) S.mine.bills = { count: r.list.length, soon: r.soon };
+          if (r.undo.tx) { S.monthStale = S.reportStale = true; delete S.monthCache[thisMonth()]; }   // 自動記了一筆支出，明細要重抓
+          go('me/bills');
+          toast(b.name + ' 這期繳好了', { label: '復原', run: async () => {
+            try { S.bills = await api('billundo', r.undo); S.monthStale = true; if (location.hash === '#me/bills') renderBills(); toast('已復原'); } catch (e) { toast(e.message); }
+          } });
+        } catch (e) { pd.disabled = false; pd.classList.remove('busy'); toast(e.message); }
+      };
+      document.getElementById('del').onclick = async () => {
+        try { done(await api('billdel', { id: b.id }), '已刪除'); } catch (e) { toast(e.message); }
+      };
+    }
+  }
+
   /* ---------- 單一欄位設定（手機條碼、薪水入帳日） ---------- */
   function renderField(f) {
     const d = S.mine || {};
@@ -1806,6 +1990,8 @@
       if (!q.get('p') && st) q = new URLSearchParams(st.replace(/^[^?]*\?/, ''));
       const p = q.get('p');
       if (p === 'edit' && q.get('id')) { S.formFrom = 'detail'; return 'edit/' + encodeURIComponent(q.get('id')); }
+      if (p === 'inc' && q.get('id')) { S.formFrom = 'detail'; return 'inc/' + encodeURIComponent(q.get('id')); }
+      if (p === 'bills') return 'me/bills';
       return ['detail', 'analysis', 'savings', 'me'].indexOf(p) >= 0 ? p : null;
     };
     const p = startPage();
@@ -1871,6 +2057,7 @@
     prefetchMonth(shiftMonth(ym, -1)); prefetchMonth(shiftMonth(ym, -2));   // 前兩個月
     api('cats').then(d => { S.cats = d; }).catch(() => {});     // 管理分類
     api('accts').then(d => { S.accts = d; }).catch(() => {});   // 管理帳戶
+    api('bills').then(d => { S.bills = d; }).catch(() => {});   // 繳費提醒
   }
 
   start();
