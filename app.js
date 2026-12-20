@@ -286,7 +286,11 @@
   function bindMonthBar(onChange) {
     const acc = document.getElementById('mpAcc');
     const tg = document.getElementById('mpToggle');
-    tg.onclick = () => { acc.classList.toggle('open'); tg.classList.toggle('open'); };
+    tg.onclick = () => {
+      const open = acc.classList.toggle('open'); tg.classList.toggle('open');
+      // 打開月份選擇器時，先在背景抓前三個月，點下去比較快
+      if (open) for (let k = 1; k <= 3; k++) prefetchMonth(shiftMonth(S.ym, -k));
+    };
     if (S.mpOpen) { acc.classList.add('open'); tg.classList.add('open'); S.mpOpen = false; }
     app.querySelectorAll('[data-y]').forEach(b => b.onclick = () => {
       if (b.disabled) return;
@@ -305,7 +309,7 @@
       if (b.dataset.ym === S.ym) return;
       S.ym = b.dataset.ym;
       S.monthChanged = true;
-      setTimeout(onChange, ANIM_ON ? 180 : 0);    // 等收合動畫跑一點再換內容
+      setTimeout(onChange, ANIM_ON ? 120 : 0);    // 等收合動畫跑一點再換內容
     });
   }
 
@@ -320,7 +324,7 @@
    * 資料被改過（S.monthStale）時，先畫舊的，再在背景重抓、悄悄更新
    */
   async function renderDetail(useCache, restore) {
-    if (S.month && S.month.ym !== S.ym && S.monthCache[S.ym]) S.month = S.monthCache[S.ym];
+    if ((!S.month || S.month.ym !== S.ym) && S.monthCache[S.ym]) S.month = S.monthCache[S.ym];
     const hasCache = useCache !== false && S.month && S.month.ym === S.ym;
     if (!hasCache) {
       // 已經有畫面時只把列表變淡，不整頁換成「載入中」
@@ -330,8 +334,21 @@
     }
     drawDetail();
     scrollToY(restore ? (S.detailScroll || 0) : 0);
+    prefetchAround(S.ym);
     if (hasCache && S.monthStale) refreshMonthQuietly();
   }
+
+  /**
+   * 預先在背景抓某個月份（還沒看過才抓），切過去時就不用等 Apps Script
+   */
+  const monthLoading = {};
+  function prefetchMonth(ym) {
+    if (!S.ready || S.monthCache[ym] || monthLoading[ym] || ym > thisMonth()) return;
+    monthLoading[ym] = true;
+    api('month', { ym: ym, who: 'all' }).then(d => { S.monthCache[ym] = d; }).catch(() => {}).then(() => { delete monthLoading[ym]; });
+  }
+  /** 目前月份的前後各一個月 */
+  function prefetchAround(ym) { prefetchMonth(shiftMonth(ym, -1)); prefetchMonth(shiftMonth(ym, 1)); }
 
   /** 兩份月份資料內容一樣嗎（一樣就不用重畫，避免畫面跳動） */
   function sameMonth(a, b) {
@@ -1012,7 +1029,7 @@
   S.anaPage = 0;         // 圖表停在第幾頁
 
   async function renderAnalysis(useCache) {
-    if (S.month && S.month.ym !== S.ym && S.monthCache[S.ym]) S.month = S.monthCache[S.ym];
+    if ((!S.month || S.month.ym !== S.ym) && S.monthCache[S.ym]) S.month = S.monthCache[S.ym];
     const hasMonth = useCache !== false && S.month && S.month.ym === S.ym;
     if (!hasMonth) {
       if (app.querySelector('.hero')) app.classList.add('loading'); else showSkeleton('page');
@@ -1020,6 +1037,7 @@
       catch (e) { app.classList.remove('loading'); return toast(e.message); }
     }
     drawAnalysis();
+    prefetchAround(S.ym);
     // 月報摘要（比上月、誰付的）另外抓，不擋畫面
     if (!S.report || S.report.ym !== S.ym || S.reportStale) {
       const ym = S.ym;
@@ -1725,6 +1743,7 @@
     api('savings').then(d => { S.savings = d; S.savingsFresh = true; }).catch(() => {});
     api('mine').then(d => { S.mine = d; S.mineFresh = true; }).catch(() => {});
     loadOptions().catch(() => {});   // 編輯頁要用的分類、帳戶選項
+    prefetchMonth(shiftMonth(ym, -1)); prefetchMonth(shiftMonth(ym, -2));   // 前兩個月
     api('cats').then(d => { S.cats = d; }).catch(() => {});     // 管理分類
     api('accts').then(d => { S.accts = d; }).catch(() => {});   // 管理帳戶
   }
