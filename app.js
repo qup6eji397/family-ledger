@@ -75,6 +75,8 @@
    * 用 text/plain 送出，瀏覽器就不會先發跨網域預檢（Apps Script 不支援）
    * ========================================================== */
   async function api(name, params) {
+    // LIFF 還沒初始化好（正在顯示快取畫面）時不送請求，等 boot 之後再更新
+    if (!S.ready) throw new Error('尚未登入');
     const body = Object.assign({ api: name, idToken: liff.getIDToken() }, params || {});
     const res = await fetch(CFG.API_URL, {
       method: 'POST',
@@ -82,12 +84,43 @@
       body: JSON.stringify(body)
     });
     const j = await res.json();
+    if (j.ok && PERSIST_APIS.indexOf(name) >= 0) setTimeout(persist, 0);   // 存一份到手機，下次打開先顯示
     if (!j.ok) {
       // 憑證過期：重新登入一次
       if (/過期/.test(j.error || '')) { liff.logout(); liff.login({ redirectUri: location.href }); }
       throw new Error(j.error || '發生錯誤');
     }
     return j.data;
+  }
+
+  /* ==========================================================
+   * 手機端快取（localStorage）
+   * 打開網頁時先畫上次的資料（不用等 Apps Script），背景再更新成最新的。
+   * 只存在這支手機的 LINE 裡，不會上傳到任何地方。
+   * ========================================================== */
+  const CACHE_KEY = 'family-ledger-cache-v1';
+  const PERSIST_APIS = ['boot', 'month', 'report', 'savings', 'mine', 'savupdate', 'goalsave', 'goalmove', 'goaldel', 'setme', 'update', 'delete', 'split', 'toinst'];
+  function persist() {
+    try {
+      localStorage.setItem(CACHE_KEY, JSON.stringify({
+        me: S.me, month: S.month, report: S.report, savings: S.savings, mine: S.mine, at: Date.now()
+      }));
+    } catch (e) { /* 空間不足或不能用就算了 */ }
+  }
+  function loadCache() {
+    try {
+      const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+      if (!c || !c.me) return false;
+      S.me = c.me;
+      // 只沿用「這個月」的資料，跨月後重新抓
+      if (c.month && c.month.ym === thisMonth()) S.month = c.month;
+      if (c.report && c.report.ym === thisMonth()) S.report = c.report;
+      S.savings = c.savings || null;
+      S.mine = c.mine || null;
+      // 快取一律當作舊資料，畫完後背景更新
+      S.monthStale = S.reportStale = true;
+      return true;
+    } catch (e) { return false; }
   }
 
   /* ==========================================================
@@ -100,9 +133,27 @@
     document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     if (h.startsWith('edit/')) { window.scrollTo(0, 0); return renderEdit(decodeURIComponent(h.slice(5))); }
     if (h === 'analysis') { window.scrollTo(0, 0); return renderAnalysis(true); }
-    if (h === 'savings') { window.scrollTo(0, 0); return renderSavings(); }
-    if (h === 'me') { window.scrollTo(0, 0); return renderMe(); }
+    if (h === 'savings') { window.scrollTo(0, 0); return openCached('savings', 'savings', renderSavings); }
+    if (h === 'me') { window.scrollTo(0, 0); return openCached('me', 'mine', renderMe); }
     return renderDetail(true, true);
+  }
+
+  /**
+   * 存款、我的：手上有資料就先畫，同時背景重抓；沒有才顯示載入中
+   * key：S 裡的欄位（savings／mine）
+   */
+  function openCached(hash, key, render) {
+    if (S[key]) {
+      render(S[key]);
+      if (!S[key + 'Fresh']) {
+        api(key).then(d => {
+          S[key + 'Fresh'] = true;
+          if (location.hash === '#' + hash) { const y = window.scrollY; render(d); window.scrollTo(0, y); } else S[key] = d;
+        }).catch(() => {});
+      }
+    } else {
+      render();
+    }
   }
 
   /* ==========================================================
@@ -317,7 +368,7 @@
   async function renderSavings(data) {
     if (!data) {
       showState('載入中…');
-      try { data = await api('savings'); } catch (e) { return showState(e.message); }
+      try { data = await api('savings'); S.savingsFresh = true; } catch (e) { return showState(e.message); }
     }
     const d = S.savings = data;
     const m = d.runway;
@@ -432,7 +483,7 @@
   async function renderMe(data) {
     if (!data) {
       showState('載入中…');
-      try { data = await api('mine'); } catch (e) { return showState(e.message); }
+      try { data = await api('mine'); S.mineFresh = true; } catch (e) { return showState(e.message); }
     }
     const d = S.mine = data;
     const wk = '一二三四五六日';
@@ -669,24 +720,57 @@
   /* ==========================================================
    * 啟動
    * ========================================================== */
+  /**
+   * 啟動順序（為了打開就有畫面）：
+   *   1. 有快取 → 立刻畫上次的資料
+   *   2. LIFF 初始化，取得登入憑證
+   *   3. 一次呼叫 boot，同時拿到使用者資料和這個月明細，悄悄更新畫面
+   *   4. 背景預先載入分析、存款、我的，切分頁時就不用等
+   */
   async function start() {
     if (!window.liff) return showState('請從 LINE 裡打開這個頁面');
-    try {
-      await liff.init({ liffId: CFG.LIFF_ID });
-      if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
-      S.me = await api('me');
-      document.documentElement.style.setProperty('--accent', S.me.accent);   // 套用個人主題色
-    } catch (e) { return showState(e.message || String(e)); }
-
-    // 底部分頁
-    document.querySelectorAll('.tabbar button').forEach(b => b.onclick = () => { location.hash = b.dataset.tab; });
 
     // 聊天室小按鈕用 ?p=頁面代號 打開（明細／分析／存款／我的）
     const p = new URLSearchParams(location.search).get('p');
     if (p && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#' + p);
 
-    window.addEventListener('hashchange', route);
-    route();
+    // 底部分頁
+    document.querySelectorAll('.tabbar button').forEach(b => b.onclick = () => { location.hash = b.dataset.tab; });
+
+    const cached = loadCache();
+    if (cached) {
+      document.documentElement.style.setProperty('--accent', S.me.accent);
+      window.addEventListener('hashchange', route);
+      route();
+    }
+
+    try {
+      await liff.init({ liffId: CFG.LIFF_ID });
+      if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+      S.ready = true;
+      const b = await api('boot', { ym: S.ym });
+      S.me = b.me;
+      document.documentElement.style.setProperty('--accent', S.me.accent);   // 套用個人主題色
+      if (S.ym === b.month.ym) { S.month = b.month; S.monthStale = false; }
+    } catch (e) {
+      if (!cached) return showState(e.message || String(e));
+      return toast(e.message || String(e));
+    }
+
+    if (!cached) {
+      window.addEventListener('hashchange', route);
+      route();
+    } else if ((location.hash === '' || location.hash === '#detail') && S.month) {
+      const y = window.scrollY; drawDetail(); window.scrollTo(0, y);
+    } else {
+      route();   // 停在其他分頁時，讓它用新的登入狀態背景更新
+    }
+
+    // 預先載入其他分頁（不擋畫面，失敗就算了）
+    const ym = thisMonth();
+    api('report', { ym: ym }).then(d => { if (!S.report || S.report.ym === ym) { S.report = d; S.reportStale = false; } }).catch(() => {});
+    api('savings').then(d => { S.savings = d; S.savingsFresh = true; }).catch(() => {});
+    api('mine').then(d => { S.mine = d; S.mineFresh = true; }).catch(() => {});
   }
 
   start();
