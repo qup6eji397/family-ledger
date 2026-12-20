@@ -440,10 +440,10 @@ input[type="search"]::-webkit-search-results-button { -webkit-appearance: none; 
 .sr-box input { transition: border-color .2s, background .2s; }
 .sr-box input:focus { border-color: var(--ink); background: #fff; }
 
-/* 主題色、記帳提醒：選項緊接在名稱後面靠左，不留一大塊空白 */
-.lst .li-row:has(.sw), .lst .li-row:has(.mini) { grid-template-columns: 22px 6.5em 1fr; }
+/* 主題色、記帳提醒：選項靠右對齊，右邊緣和其他列的箭頭切齊 */
+.lst .li-row:has(.li-ic):has(.sw), .lst .li-row:has(.li-ic):has(.mini) { grid-template-columns: 22px 1fr auto; }
 .lst .li-row:has(.li-ic) > .sw,
-.lst .li-row:has(.li-ic) > .mini { grid-column: 3; justify-self: start; }
+.lst .li-row:has(.li-ic) > .mini { grid-column: 3; justify-self: end; margin-left: 0; }
 
 /* 背景更新圖表時不跑動畫 */
 .no-anim .arc, .no-anim .dbar { transition: none !important; }
