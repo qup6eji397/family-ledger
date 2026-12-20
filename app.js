@@ -98,23 +98,44 @@
     // 底部分頁亮起目前這頁（編輯頁屬於明細）
     const tab = h.startsWith('edit/') ? 'detail' : (h || 'detail');
     document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-    window.scrollTo(0, 0);
-    if (h.startsWith('edit/')) return renderEdit(decodeURIComponent(h.slice(5)));
-    if (h === 'analysis') return renderAnalysis();
-    if (h === 'savings') return renderSavings();
-    if (h === 'me') return renderMe();
-    return renderDetail();
+    if (h.startsWith('edit/')) { window.scrollTo(0, 0); return renderEdit(decodeURIComponent(h.slice(5))); }
+    if (h === 'analysis') { window.scrollTo(0, 0); return renderAnalysis(true); }
+    if (h === 'savings') { window.scrollTo(0, 0); return renderSavings(); }
+    if (h === 'me') { window.scrollTo(0, 0); return renderMe(); }
+    return renderDetail(true, true);
   }
 
   /* ==========================================================
    * 明細頁
    * ========================================================== */
-  async function renderDetail(useCache) {
-    if (!useCache || !S.month || S.month.ym !== S.ym) {
+  /**
+   * useCache：有這個月的資料就直接畫，不顯示「載入中」
+   * restore：從編輯頁回來時，捲回原本看的位置
+   * 資料被改過（S.monthStale）時，先畫舊的，再在背景重抓、悄悄更新畫面
+   */
+  async function renderDetail(useCache, restore) {
+    const hasCache = useCache && S.month && S.month.ym === S.ym;
+    if (!hasCache) {
       showState('載入中…');
-      try { S.month = await api('month', { ym: S.ym, who: 'all' }); }
+      try { S.month = await api('month', { ym: S.ym, who: 'all' }); S.monthStale = false; }
       catch (e) { return showState(e.message); }
     }
+    drawDetail();
+    window.scrollTo(0, restore ? (S.detailScroll || 0) : 0);
+    if (hasCache && S.monthStale) {
+      const ym = S.ym;
+      api('month', { ym: ym, who: 'all' }).then(d => {
+        S.month = d; S.monthStale = false;
+        // 使用者還停在明細、同一個月份才重畫，並保持捲動位置
+        if ((location.hash === '' || location.hash === '#detail') && S.ym === ym) {
+          const y = window.scrollY; drawDetail(); window.scrollTo(0, y);
+        }
+      }).catch(() => {});
+    }
+  }
+
+  /** 用 S.month 畫明細頁 */
+  function drawDetail() {
     const m = S.month;
 
     // 篩選：全部、每位使用者、共同
@@ -152,8 +173,10 @@
       html += '<div class="day"><div class="day-head"><span>' + dayLabel(d) + '</span><span class="num">' + (dayOut ? '-' + money(dayOut) : '') + '</span></div>';
       list.forEach(r => {
         if (r.kind === 'inc') {
-          html += '<div class="rec"><div class="main"><div class="cat">收入</div><div class="item">' + esc(r.item || '收入') +
-            '<span class="tag">' + esc(r.owner) + '</span></div></div><div class="amt inc num">+' + money(r.amount) + '</div></div>';
+          // 收入和支出同樣格式：上面是「收入」＋帳戶小標籤，下面是品項；右邊保留箭頭的位置讓金額對齊
+          html += '<div class="rec"><div class="main"><div class="cat">收入' + (r.account ? '<span class="tag">' + esc(r.account) + '</span>' : '') + '</div>' +
+            '<div class="item">' + esc(r.item || '收入') + '</div></div>' +
+            '<div class="amt inc num">+' + money(r.amount) + '<span class="chev" style="visibility:hidden">›</span></div></div>';
           return;
         }
         const tags = (r.source === '載具' ? '<span class="tag">載具</span>' : '') +
@@ -171,8 +194,11 @@
 
     // 事件：切月份、篩選、點一筆
     bindMonthBar(renderDetail);
-    app.querySelectorAll('[data-who]').forEach(b => b.onclick = () => { S.who = b.dataset.who; renderDetail(true); });
-    app.querySelectorAll('.rec[data-id]').forEach(b => b.onclick = () => { location.hash = 'edit/' + encodeURIComponent(b.dataset.id); });
+    app.querySelectorAll('[data-who]').forEach(b => b.onclick = () => { S.who = b.dataset.who; const y = window.scrollY; drawDetail(); window.scrollTo(0, y); });
+    app.querySelectorAll('.rec[data-id]').forEach(b => b.onclick = () => {
+      S.detailScroll = window.scrollY;   // 記住位置，回來時捲回這裡
+      location.hash = 'edit/' + encodeURIComponent(b.dataset.id);
+    });
   }
 
   /* ==========================================================
@@ -222,11 +248,23 @@
   }
 
   async function renderAnalysis(useCache) {
-    if (!useCache || !S.report || S.report.ym !== S.ym) {
+    const hasCache = useCache && S.report && S.report.ym === S.ym;
+    if (!hasCache) {
       showState('載入中…');
-      try { S.report = await api('report', { ym: S.ym }); }
+      try { S.report = await api('report', { ym: S.ym }); S.reportStale = false; }
       catch (e) { return showState(e.message); }
     }
+    drawAnalysis();
+    if (hasCache && S.reportStale) {
+      const ym = S.ym;
+      api('report', { ym: ym }).then(d => {
+        S.report = d; S.reportStale = false;
+        if (location.hash === '#analysis' && S.ym === ym) { const y = window.scrollY; drawAnalysis(); window.scrollTo(0, y); }
+      }).catch(() => {});
+    }
+  }
+
+  function drawAnalysis() {
     const r = S.report;
     const out = S.anaMode === 'out';
     const later = r.isNow ? '，月底前還會變動' : '';
@@ -270,7 +308,7 @@
     }
     app.innerHTML = html;
     bindMonthBar(renderAnalysis);
-    app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { S.anaMode = b.dataset.mode; renderAnalysis(true); });
+    app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { S.anaMode = b.dataset.mode; drawAnalysis(); });
   }
 
   /* ==========================================================
@@ -333,7 +371,7 @@
       const balances = {};
       sh.querySelectorAll('[data-acc]').forEach(inp => { balances[d.accounts[Number(inp.dataset.acc)].name] = inp.value; });
       sh.close();
-      try { const r = await api('savupdate', { balances: balances }); S.report = null; toast('存款已更新'); renderSavings(r); }
+      try { const r = await api('savupdate', { balances: balances }); S.reportStale = true; toast('存款已更新'); renderSavings(r); }
       catch (e) { toast(e.message); }
     };
   }
@@ -451,12 +489,17 @@
   /* ==========================================================
    * 編輯頁
    * ========================================================== */
-  async function renderEdit(id) {
-    showState('載入中…');
-    let t;
-    try {
-      [t] = await Promise.all([api('tx', { id: id }), loadOptions()]);
-    } catch (e) { return showState(e.message); }
+  /**
+   * 編輯頁：明細裡已經有這筆就直接畫，不再呼叫 API；
+   * t 有給（剛存檔回來的最新資料）就用 t。選項在背景先載入。
+   */
+  async function renderEdit(id, t) {
+    t = t || (S.month && S.month.records.find(r => r.id === id));
+    if (!t) {
+      showState('載入中…');
+      try { t = await api('tx', { id: id }); } catch (e) { return showState(e.message); }
+    }
+    loadOptions().catch(() => {});
 
     // 能不能改：只能改自己記的、分期款要到聊天室改整個分期
     const lockReason = !t.editable ? '這筆是 ' + t.recorder + ' 記的，只能看不能改'
@@ -488,7 +531,7 @@
     }
     app.innerHTML = html;
 
-    document.getElementById('back').onclick = () => { location.hash = 'detail'; };
+    document.getElementById('back').onclick = () => { history.length > 1 ? history.back() : (location.hash = 'detail'); };
     if (!canEdit) return;
 
     app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => editField(t, b.dataset.f));
@@ -499,17 +542,36 @@
 
   /** 編輯選項只載入一次 */
   async function loadOptions() {
-    if (!S.options) S.options = await api('options');
-    return S.options;
+    // 同時被呼叫多次時共用同一個請求
+    if (!S.optionsP) S.optionsP = api('options').then(d => (S.options = d)).catch(e => { S.optionsP = null; throw e; });
+    return S.optionsP;
   }
 
-  /** 存一個欄位，成功後回到同一頁並讓明細重新載入 */
+  /**
+   * 改完資料後直接更新手上的明細（不整頁重抓），
+   * 並標記明細、分析之後要在背景悄悄同步一次。
+   */
+  function patchMonth(id, newT) {
+    S.reportStale = true;
+    S.monthStale = true;
+    if (!S.month) return;
+    const i = S.month.records.findIndex(r => r.id === id);
+    if (i < 0) return;
+    const old = S.month.records[i];
+    const before = old.counted ? old.amount : 0;
+    const after = newT && newT.counted ? newT.amount : 0;
+    if (newT) S.month.records[i] = newT; else S.month.records.splice(i, 1);
+    S.month.expense += after - before;
+    S.month.balance = S.month.income - S.month.expense;
+  }
+
+  /** 存一個欄位：只更新這一頁的內容，不顯示載入中 */
   async function saveField(t, f, v) {
     try {
-      await api('update', { id: t.id, field: f, value: v });
-      S.month = null; S.report = null;   // 明細、分析要重抓
+      const nt = await api('update', { id: t.id, field: f, value: v });
+      patchMonth(t.id, nt);
+      renderEdit(t.id, nt);
       toast('已改' + f);
-      renderEdit(t.id);
     } catch (e) { toast(e.message); }
   }
 
@@ -536,8 +598,9 @@
   }
 
   /** 依欄位種類決定：用選的（分類、帳戶、歸屬）或用打的（金額、品項、日期） */
-  function editField(t, f) {
-    const o = S.options;
+  async function editField(t, f) {
+    let o;
+    try { o = await loadOptions(); } catch (e) { return toast(e.message); }
     if (f === '分類' || f === '歸屬' || f === '帳戶') {
       let inner = '<h3>改' + f + '</h3>';
       if (f === '分類') inner += optButtons(o.categories, t.category);
@@ -570,7 +633,7 @@
     sh.querySelector('#ok').onclick = async () => {
       const amount = sh.querySelector('#amt').value, item = sh.querySelector('#item').value;
       sh.close();
-      try { await api('split', { id: t.id, amount: amount, item: item }); S.month = null; S.report = null; toast('已拆帳'); renderEdit(t.id); }
+      try { const nt = await api('split', { id: t.id, amount: amount, item: item }); patchMonth(t.id, nt); renderEdit(t.id, nt); toast('已拆帳'); }
       catch (e) { toast(e.message); }
     };
   }
@@ -586,7 +649,7 @@
     sh.querySelector('#ok').onclick = async () => {
       const periods = n.value;
       sh.close();
-      try { await api('toinst', { id: t.id, periods: periods }); S.month = null; S.report = null; toast('已改成 ' + periods + ' 期'); location.hash = 'detail'; }
+      try { await api('toinst', { id: t.id, periods: periods }); patchMonth(t.id, null); toast('已改成 ' + periods + ' 期'); location.hash = 'detail'; }
       catch (e) { toast(e.message); }
     };
   }
@@ -598,7 +661,7 @@
     sh.querySelector('#no').onclick = () => sh.close();
     sh.querySelector('#yes').onclick = async () => {
       sh.close();
-      try { await api('delete', { id: t.id }); S.month = null; S.report = null; toast('已刪除'); location.hash = 'detail'; }
+      try { await api('delete', { id: t.id }); patchMonth(t.id, null); toast('已刪除'); location.hash = 'detail'; }
       catch (e) { toast(e.message); }
     };
   }
