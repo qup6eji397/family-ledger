@@ -674,6 +674,9 @@
     rec.style.transform = '';
     el.classList.remove('open');
     if (swOpenEl === el) swOpenEl = null;
+    // 等收回的動畫跑完，再把紅色刪除鈕藏起來
+    clearTimeout(el._swT);
+    el._swT = setTimeout(() => { if (!el.classList.contains('open')) el.classList.remove('sw-on'); }, ANIM_ON ? 300 : 0);
   }
 
   function bindRows(box) {
@@ -704,6 +707,7 @@
         if (!mode) { if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my)) mode = 'h'; else if (Math.abs(my) > 8) mode = 'v'; }
         if (mode !== 'h') return;
         e.preventDefault();
+        if (!el.classList.contains('sw-on')) { clearTimeout(el._swT); el.classList.add('sw-on'); }   // 確定是左右滑才顯示刪除鈕
         dx = mx;
         let x = base + dx;
         if (x > 0) x = x / 4;                              // 往右拉有阻力

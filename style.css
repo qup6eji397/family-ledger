@@ -222,8 +222,11 @@ main { max-width: 480px; margin: 0 auto; padding: 14px 14px 24px; }
 
 /* ---------- 左滑刪除 ---------- */
 .swr { position: relative; overflow: hidden; border-top: 1px solid var(--line); }
-.swr .rec { border-top: 0; background: #fff; position: relative; z-index: 1; transition: transform .28s var(--ease); will-change: transform; }
-.swr .sw-del { position: absolute; right: 0; top: 0; bottom: 0; width: 84px; background: #e5484d; display: flex; align-items: center; justify-content: center; }
+.swr .rec { border-top: 0; background: #fff; position: relative; z-index: 1; transition: transform .28s var(--ease); }
+.swr .sw-del { position: absolute; right: 0; top: 0; bottom: 0; width: 84px; background: #e5484d; display: flex; align-items: center; justify-content: center; visibility: hidden; }
+/* 紅色刪除鈕平常藏起來，只有真的左右滑或已打開時才顯示（避免上下捲動時 iPhone 圖層沒跟上，紅色從右邊閃出來） */
+.swr.sw-on .sw-del, .swr.open .sw-del { visibility: visible; }
+.swr.sw-on .rec { will-change: transform; }
 .swr.gone { transition: height .25s var(--ease), opacity .2s; height: 0 !important; opacity: 0; }
 @keyframes flash { 0% { background: color-mix(in srgb, var(--accent) 55%, #fff); } 100% { background: #fff; } }
 .swr.flash .rec { animation: flash 1.2s var(--ease); }
