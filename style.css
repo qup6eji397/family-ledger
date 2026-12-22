@@ -608,3 +608,9 @@ button.notice { display: flex; justify-content: space-between; align-items: cent
 
 /* 品項：多行自動長高，不出現捲軸 */
 .tarea { display: block; resize: none; overflow: hidden; line-height: 1.45; min-height: 46px; }
+
+/* 規則可以點來修改；正在修改的那條標出來 */
+.rl { cursor: pointer; }
+.rl.on .li-2 > span:first-child { font-weight: 700; }
+.rl.on .li-2 > span:first-child::after { content: '　修改中'; font-size: 12px; font-weight: 400; color: var(--sub); }
+.rl-editing { box-shadow: 0 0 0 2px var(--accent) inset; }

@@ -2200,34 +2200,48 @@
     }
     const R = S.rules;
     const nr = S.newRule || (S.newRule = { keyword: '', category: R.categories.indexOf('餐飲') >= 0 ? '餐飲' : (R.categories[0] || '其他') });
-    let html = '<div class="form"><div class="card f"><div class="k" style="padding:14px 0 8px;font-weight:700">新增規則</div>' +
+    const editing = !!nr.old;     // 點了下面某一條規則，就是在修改那一條
+    let html = '<div class="form"><div class="card f' + (editing ? ' rl-editing' : '') + '"><div class="k" style="padding:14px 0 8px;font-weight:700">' +
+      (editing ? '修改規則「' + esc(nr.old) + '」' : '新增規則') + '</div>' +
       '<input id="rkw" class="tin" type="text" maxlength="20" placeholder="品項裡有這些字，例如 7-11、星巴克" value="' + esc(nr.keyword) + '">' +
       '<button class="frow" data-acc="rcat"><span class="k">就分到</span><span class="v" id="v-rcat">' + esc(nr.category) + '</span><i class="chev-d"></i></button>' +
       '<div class="acc" id="acc-rcat"><div>' + optGrid(R.categories, nr.category, 'rc') + '</div></div>' +
-      '<button class="btn dark" id="radd" style="width:100%;margin:6px 0 14px" disabled>新增</button></div>';
+      '<button class="btn dark" id="radd" style="width:100%;margin:6px 0 ' + (editing ? '8px' : '14px') + '" disabled>' + (editing ? '儲存修改' : '新增') + '</button>' +
+      (editing ? '<button class="btn" id="rcancel" style="width:100%;margin:0 0 14px">取消修改</button>' : '') + '</div>';
     html += '<div class="grp-t">已經設定的規則</div><div class="card lst">' + (R.list.length ? R.list.map(r =>
-      '<div class="li-row rl"><span class="li-2"><span>' + esc(r.keyword) + '</span><small class="muted">→ ' + esc(r.category) + (r.by ? '・' + esc(r.by) + '設的' : '') + '</small></span>' +
+      '<div class="li-row rl' + (nr.old === r.keyword ? ' on' : '') + '" data-redit="' + esc(r.keyword) + '" data-rcat="' + esc(r.category) + '"><span class="li-2"><span>' + esc(r.keyword) + '</span><small class="muted">→ ' + esc(r.category) + (r.by ? '・' + esc(r.by) + '設的' : '') + '</small></span>' +
       '<button class="rl-del" data-rdel="' + esc(r.keyword) + '">刪除</button></div>').join('')
       : '<div class="muted" style="padding:16px 0;text-align:center">還沒有規則</div>') + '</div>';
-    html += '<div class="muted note">記帳和載具匯入時，品項裡有關鍵字就直接用你設的分類，比內建的判斷優先。在聊天室打「規則 7-11 餐飲」也能新增。</div></div>';
+    html += '<div class="muted note">點一條規則就能修改關鍵字或分類。記帳和載具匯入時，品項裡有關鍵字就直接用你設的分類，比內建的判斷優先。在聊天室打「規則 7-11 餐飲」也能新增。</div></div>';
     html += subBar('', '');
     mount(html);
     const kw = document.getElementById('rkw'), add = document.getElementById('radd');
-    const upd = () => { nr.keyword = kw.value; add.disabled = !kw.value.trim(); };
+    // 修改時：內容跟原本一樣就不能按儲存
+    const upd = () => { nr.keyword = kw.value; add.disabled = !kw.value.trim() || (editing && kw.value.trim() === nr.old && nr.category === nr.oldCat); };
     kw.oninput = upd; upd();
     app.querySelectorAll('[data-acc]').forEach(x => x.onclick = () => toggleAcc(x.dataset.acc));
     app.querySelectorAll('[data-rc]').forEach(x => x.onclick = () => {
       nr.category = x.dataset.rc;
       app.querySelectorAll('[data-rc]').forEach(y => y.classList.toggle('on', y === x));
       document.getElementById('v-rcat').textContent = nr.category;
+      upd();
       setTimeout(() => toggleAcc(null), ANIM_ON ? 120 : 0);
     });
+    // 點規則那一列（不是刪除鈕）→ 帶到上面的表單修改
+    app.querySelectorAll('[data-redit]').forEach(x => x.onclick = e => {
+      if (e.target.closest('[data-rdel]')) return;
+      S.newRule = { keyword: x.dataset.redit, category: x.dataset.rcat, old: x.dataset.redit, oldCat: x.dataset.rcat };
+      S.nextAnim = null; renderRules(); scrollToY(0);
+      setTimeout(() => { const k = document.getElementById('rkw'); if (k) k.focus(); }, 200);
+    });
+    const rc = document.getElementById('rcancel');
+    if (rc) rc.onclick = () => { S.newRule = null; S.nextAnim = null; renderRules(); };
     add.onclick = async () => {
       add.disabled = true; add.classList.add('busy');
       const k = kw.value.trim();
       try {
-        S.rules = await api('rulesave', { keyword: k, category: nr.category });
-        toast('以後「' + k + '」都會分到' + nr.category);
+        S.rules = await api('rulesave', { keyword: k, category: nr.category, old: nr.old || '' });
+        toast(editing ? '規則已修改' : '以後「' + k + '」都會分到' + nr.category);
         S.newRule = null; S.nextAnim = null; renderRules();
       } catch (e) { add.classList.remove('busy'); upd(); toast(e.message); }
     };
@@ -2235,7 +2249,11 @@
     app.querySelectorAll('[data-rdel]').forEach(x => x.onclick = async () => {
       const row = x.closest('.rl');
       row.classList.add('gone');
-      try { S.rules = await api('ruledel', { keyword: x.dataset.rdel }); toast('已刪除規則'); setTimeout(() => { S.nextAnim = null; renderRules(); }, 250); }
+      try {
+        S.rules = await api('ruledel', { keyword: x.dataset.rdel });
+        if (S.newRule && S.newRule.old === x.dataset.rdel) S.newRule = null;     // 刪掉的正好是正在修改的那條
+        toast('已刪除規則'); setTimeout(() => { S.nextAnim = null; renderRules(); }, 250);
+      }
       catch (e) { row.classList.remove('gone'); toast(e.message); }
     });
     document.getElementById('back').onclick = () => go('me');
