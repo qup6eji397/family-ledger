@@ -605,3 +605,6 @@ button.notice { display: flex; justify-content: space-between; align-items: cent
 
 /* 不計入歸屬有好幾個時（爸媽、弟弟…），按鈕可以換行 */
 .rc-act2 { flex-wrap: wrap; gap: 6px 20px; }
+
+/* 品項：多行自動長高，不出現捲軸 */
+.tarea { display: block; resize: none; overflow: hidden; line-height: 1.45; min-height: 46px; }

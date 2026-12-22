@@ -877,7 +877,8 @@
 
     // 品項
     h += '<div class="card f"><div class="k" style="padding:12px 0 8px">品項</div>' +
-      '<input id="item" class="tin" type="text" maxlength="50" value="' + esc(d.item) + '" placeholder="例如 午餐"' + dis + '></div>';
+      // 用會自動長高的多行欄位，品項很長（載具的商品名稱）也看得到全部的字
+      '<textarea id="item" class="tin tarea" rows="1" maxlength="50" placeholder="例如 午餐"' + dis + '>' + esc(d.item) + '</textarea></div>';
 
     // 帳戶＋歸屬
     h += '<div class="card f">' +
@@ -991,7 +992,11 @@
     amt.oninput = () => { amt.value = amt.value.replace(/[^\d]/g, ''); d.amount = Number(amt.value) || 0; fit(); updateSaveBtn(); };
     const item = document.getElementById('item');
     item.onfocus = () => toggleAcc(null);
-    item.oninput = () => { d.item = item.value.trim(); updateSaveBtn(); };
+    // 高度跟著字數長；按 Enter 不換行，直接收鍵盤（品項只要一行）
+    const grow = () => { item.style.height = 'auto'; item.style.height = item.scrollHeight + 'px'; };
+    item.oninput = () => { item.value = item.value.replace(/\n/g, ''); d.item = item.value.trim(); grow(); updateSaveBtn(); };
+    item.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); item.blur(); } };
+    requestAnimationFrame(grow);
 
     document.getElementById('save').onclick = saveForm;
     document.getElementById('del').onclick = deleteFromForm;
