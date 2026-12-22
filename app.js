@@ -427,7 +427,7 @@
 
   /** 兩份月份資料內容一樣嗎（一樣就不用重畫，避免畫面跳動） */
   function sameMonth(a, b) {
-    return !!a && !!b && a.ym === b.ym && JSON.stringify([a.records, a.incomes, a.pendingRecon]) === JSON.stringify([b.records, b.incomes, b.pendingRecon]);
+    return !!a && !!b && a.ym === b.ym && JSON.stringify([a.records, a.incomes, a.pendingRecon, a.deposits]) === JSON.stringify([b.records, b.incomes, b.pendingRecon, b.deposits]);
   }
 
   /** 背景重抓這個月，抓到後保持捲動位置重畫 */
@@ -484,17 +484,25 @@
     return (S.anaYear && location.hash === '#analysis' && S.yearCache[S.anaY]) || S.month;
   }
 
+  /**
+   * 依篩選算出上方卡片的數字。
+   * 有用「存」轉進存款時，大數字＝收入－支出－存入，標題寫「可動用（已扣存款）」；支出不變。
+   * 手動更新餘額不算存入。帳戶篩選不扣，因為存入紀錄沒有記是從哪個帳戶轉出的。
+   */
   function heroNumbers(who) {
     const m = anaSrc();
     const expense = m.records.filter(r => r.counted && passTx(r, who)).reduce((s, r) => s + r.amount, 0);
     const income = m.incomes.filter(i => passInc(i, who)).reduce((s, r) => s + r.amount, 0);
     const acct = who.indexOf('acct:') === 0;
+    // 舊快取沒有 deposits 時當作 0，等背景更新
+    const saved = (m.deposits || []).filter(x => who === 'all' || x.name === who).reduce((s, x) => s + x.amt, 0);
     const pre = m.year ? m.ym + ' 年' : '';
     let label = who === 'all' ? (m.year ? pre + '結餘' : '本月結餘') : who === '共同' ? pre + '共同支出'
       : acct ? whoLabel(who) + (income ? '的結餘' : '的支出') : who + (m.year ? ' ' + pre : '的') + '結餘';
+    if (saved) label = (who === 'all' ? (m.year ? pre : '本月') : who + (m.year ? ' ' + pre : '')) + '可動用（已扣存款）';
     // 只有支出的帳戶（信用卡）直接顯示花了多少，比顯示負數好懂
-    const big = who === '共同' || (acct && !income) ? expense : income - expense;
-    return { expense: expense, income: income, label: label, big: big };
+    const big = who === '共同' || (acct && !income) ? expense : income - expense - saved;
+    return { expense: expense, income: income, saved: saved, label: label, big: big };
   }
 
   /** 畫整個明細頁（quiet：背景更新，不跑進場動畫、不重設數字動畫） */
@@ -557,10 +565,20 @@
     html += '<div class="hero"><div class="row"><div class="label" id="heroLabel">' + esc(n.label) + '</div>' +
       '<button class="who-btn" id="whoBtn">' + esc(whoName(S.who)) + '<i class="chev-d sm"></i></button></div>' +
       '<div class="big num" id="heroBig">' + (n.big < 0 ? '−' : '') + money(Math.abs(n.big)) + '</div>' +
-      '<div class="foot"><span>收入 <b class="num" id="heroInc">' + money(n.income) + '</b></span><span>支出 <b class="num" id="heroExp">' + money(n.expense) + '</b></span></div>' +
+      '<div class="foot"><span>收入 <b class="num" id="heroInc">' + money(n.income) + '</b></span><span>支出 <b class="num" id="heroExp">' + money(n.expense) + '</b></span>' +
+      '<span id="heroSavBox"' + (n.saved ? '' : ' hidden') + '>存入 <b class="num" id="heroSav">' + money(n.saved) + '</b></span></div>' +
       '<div class="pop" id="whoPop">' + filters.map(item).join('') +
       (accts.length ? '<div class="pop-t">我的帳戶</div>' + accts.map(item).join('') : '') + '</div></div>';
     return html;
+  }
+
+  /** 更新卡片標題和「存入」那一格（沒有存入就藏起來） */
+  function showHeroSaved(n) {
+    const label = document.getElementById('heroLabel');
+    if (!label) return;
+    label.textContent = n.label;
+    document.getElementById('heroSavBox').hidden = !n.saved;
+    document.getElementById('heroSav').textContent = money(n.saved);
   }
 
   /** 綁定下拉選單；切換後數字滾動，再呼叫 onChange 更新下面的內容 */
@@ -576,7 +594,7 @@
       S.who = b.dataset.who;
       const nn = heroNumbers(S.who);
       document.getElementById('whoBtn').firstChild.textContent = whoName(S.who);
-      document.getElementById('heroLabel').textContent = nn.label;
+      showHeroSaved(nn);
       pop.querySelectorAll('.pop-i').forEach(x => x.classList.toggle('on', x.dataset.who === S.who));
       const big = document.getElementById('heroBig');
       if (old.big >= 0 && nn.big >= 0) countUp(big, old.big, nn.big); else big.textContent = (nn.big < 0 ? '−' : '') + money(Math.abs(nn.big));
@@ -1204,7 +1222,8 @@
         const n = heroNumbers(S.who);
         const big = document.getElementById('heroBig');
         if (big) {
-          countUp(big, S.shown.big, n.big);
+          showHeroSaved(n);
+          if (S.shown.big >= 0 && n.big >= 0) countUp(big, S.shown.big, n.big); else big.textContent = (n.big < 0 ? '−' : '') + money(Math.abs(n.big));
           countUp(document.getElementById('heroInc'), S.shown.income, n.income);
           countUp(document.getElementById('heroExp'), S.shown.expense, n.expense);
           S.shown = { who: S.who, big: n.big, income: n.income, expense: n.expense };
@@ -1424,7 +1443,10 @@
     if (!box || !r || r.ym !== S.ym) return;
     const later = r.isNow ? '，月底前還會變動' : '';
     const notes = [];
-    if (r.income > 0 && r.balance > 0) notes.push('存下收入的 ' + Math.round(r.balance / r.income * 100) + '%' + later);
+    // 有轉存時寫實際存進存款的比例，跟上方「存入」對得起來；沒有轉存才寫還沒花掉的比例
+    const saved = S.month && S.month.ym === r.ym ? (S.month.deposits || []).reduce((s, x) => s + x.amt, 0) : 0;
+    if (r.income > 0 && saved > 0) notes.push('存進收入的 ' + Math.round(saved / r.income * 100) + '%' + later);
+    else if (r.income > 0 && r.balance > 0) notes.push('存下收入的 ' + Math.round(r.balance / r.income * 100) + '%' + later);
     if (r.prevExpense > 0) {
       const dd = r.expense - r.prevExpense;
       notes.push('支出比上個月' + (dd >= 0 ? '多 ' : '少 ') + money(Math.abs(dd)) + '（' + Math.round(Math.abs(dd) / r.prevExpense * 100) + '%）' + later);
