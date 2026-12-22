@@ -1466,7 +1466,7 @@
           '<text class="ring-pct" x="60" y="67" text-anchor="middle" font-size="22" font-weight="700" fill="#141414" data-p="' + Math.round(p * 100) + '">0%</text></svg>' +
           '<div class="sv-name">' + esc(g.name) + (done ? ' ✓' : '') + '</div>' +
           '<div class="num sv-amt">' + money(g.got) + ' / ' + money(g.target) + '</div>' +
-          '<div class="muted sv-sub">' + sub + (g.months ? '・' + g.months + ' 個月支出' : '') + '</div></button></div>';
+          '<div class="muted sv-sub">' + sub + (g.months ? '・' + g.months + ' 個月支出' : '') + (g.account ? '<br>看帳戶「' + esc(g.account) + '」' : '') + '</div></button></div>';
       }).join('') + '</div>' +
         (d.goals.length > 1 ? '<div class="dots">' + d.goals.map((g, i) => '<i class="' + (i === S.goalPage ? 'on' : '') + '"></i>').join('') + '</div>' : '') + '</div>';
     }
@@ -1576,7 +1576,8 @@
 
   /**
    * 新增或修改目標；g 為 null 表示新增
-   * 已存金額（g.saved）：有填就用這個數字；留空白＝用剩下的存款依順序分配
+   * 對應帳戶（g.account）：選了就看那個帳戶的餘額，在這裡改數字會一起更新帳戶
+   * 已存金額（g.saved）：沒有對應帳戶時，有填就用這個數字；留空白＝用剩下的存款依順序分配
    */
   function goalSheet(g, idx) {
     const d = S.savings;
@@ -1585,7 +1586,10 @@
       '<input id="gname" type="text" maxlength="20" placeholder="名稱，例如 寶寶基金" value="' + esc(g ? g.name : '') + '">' +
       '<div class="seg" id="gtype"><button data-t="amt" class="' + (byMonths ? '' : 'on') + '">固定金額</button><button data-t="mon" class="' + (byMonths ? 'on' : '') + '">幾個月支出</button></div>' +
       '<input id="gval" inputmode="numeric" pattern="[0-9]*" placeholder="' + (byMonths ? '月數，例如 6' : '金額，例如 100000') + '" value="' + (g ? (byMonths ? g.months : g.target) : '') + '">' +
-      '<div class="group">已存金額（留空白就依順序自動分配）</div>' +
+      '<div class="group">對應帳戶（這個目標的錢放在哪裡）</div>' +
+      '<select id="gacct"><option value="">不指定</option>' + d.accounts.map(a =>
+        '<option value="' + esc(a.name) + '"' + (g && g.account === a.name ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select>' +
+      '<div class="group" id="gsavedLabel"></div>' +
       '<input id="gsaved" inputmode="numeric" pattern="[0-9]*" placeholder="目前存了多少，例如 25000" value="' + (g && g.saved != null ? g.saved : '') + '">' +
       '<button class="btn dark" id="ok">儲存</button>';
     if (g) {
@@ -1601,6 +1605,15 @@
       sh.querySelectorAll('#gtype button').forEach(x => x.classList.toggle('on', x === b));
       sh.querySelector('#gval').placeholder = type === 'mon' ? '月數，例如 6' : '金額，例如 100000';
     });
+    // 換對應帳戶時，下面的金額跟著換成那個帳戶的餘額
+    const acct = sh.querySelector('#gacct'), savedInp = sh.querySelector('#gsaved');
+    const savedLabel = () => { sh.querySelector('#gsavedLabel').textContent = acct.value ? '已存金額（就是這個帳戶的餘額）' : '已存金額（留空白就依順序自動分配）'; };
+    acct.onchange = () => {
+      const a = d.accounts.find(x => x.name === acct.value);
+      savedInp.value = a && a.balance != null ? a.balance : '';
+      savedLabel();
+    };
+    savedLabel();
     const run = async (name, params, msg) => {
       sh.close();
       try { renderSavings(await api(name, params)); toast(msg); } catch (e) { toast(e.message); }
@@ -1609,7 +1622,7 @@
       const v = sh.querySelector('#gval').value;
       run('goalsave', { row: g ? g.row : '', name: sh.querySelector('#gname').value,
         amount: type === 'amt' ? v : '', months: type === 'mon' ? v : '',
-        saved: sh.querySelector('#gsaved').value }, '目標已儲存');
+        saved: savedInp.value, account: acct.value }, '目標已儲存');
     };
     if (g) {
       const up = sh.querySelector('#up'), down = sh.querySelector('#down');
