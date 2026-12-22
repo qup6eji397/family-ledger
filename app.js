@@ -1442,6 +1442,24 @@
   /* ==========================================================
    * 存款頁
    * ========================================================== */
+  /**
+   * 「本月存進去」：每個人用 LINE 打「存 寶寶基金 5000」轉存了多少、佔自己收入幾 %
+   * 手動更新餘額不算在內，因為分不出是轉存還是利息。
+   * @param {Array} list 後端 depositSummary_ 的結果 [{ name, amt, income, pct }]；還沒記收入時 pct 是 null
+   */
+  function depositCard(list) {
+    if (!list) return '';   // 手機裡的舊快取還沒有這個欄位，等背景更新完再顯示
+    let h = '<div class="card"><div class="sec">本月存進去</div>';
+    if (!list.length) return h + '<div class="muted" style="line-height:1.8">還沒有存入紀錄。轉帳到存款後，在 LINE 打「存 寶寶基金 5000」就會記在這裡。</div></div>';
+    list.forEach(x => {
+      const sub = x.pct == null ? '這個月還沒記收入，記了就會算佔幾 %' : '收入 ' + money(x.income) + ' 的 ' + x.pct + '%';
+      h += '<div class="bg-row"><div class="bg-top"><span>' + esc(x.name) + '</span><b class="num">' + money(x.amt) + '</b></div>' +
+        (x.pct == null ? '' : '<div class="bg-bar"><i style="width:' + Math.min(x.pct, 100) + '%"></i></div>') +
+        '<div class="bg-sub muted">' + sub + '</div></div>';
+    });
+    return h + '</div>';
+  }
+
   async function renderSavings(data) {
     if (!data) {
       showSkeleton('savings');
@@ -1458,6 +1476,8 @@
       '<span class="lv">' + esc(d.level) + '</span></div></div>' +
       '<div class="foot" style="font-size:13px"><span>' + (diff == null ? '還沒有上個月的資料' : '比上月 ' + (diff >= 0 ? '+' : '−') + money(Math.abs(diff))) + '</span>' +
       '<span>還在繳的分期 ' + money(d.instRemain) + '</span></div></div>';
+
+    html += depositCard(d.deposits);
 
     // ② 存錢目標：一張一個目標，跟分析的圖表一樣左右滑
     const R = 46, C = 2 * Math.PI * R;
