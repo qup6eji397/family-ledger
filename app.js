@@ -1452,7 +1452,7 @@
     html += '<div class="card car sv-goals"><div class="row sv-cap"><div class="sec" style="margin:0">存錢目標</div><span class="muted" style="font-size:12px">' +
       (d.goals.length > 1 ? '左右滑・點卡片更新已存' : '點卡片更新已存') + '</span></div>';
     if (!d.goals.length) {
-      html += '<button class="sv-empty" id="svNew"><b>＋</b><span>新增第一個存錢目標</span><small class="muted">例如 寶寶基金 100000、緊急預備金 6 個月</small></button></div>';
+      html += '<button class="sv-empty" id="svNew"><b>＋</b><span>新增第一個存錢目標</span><small class="muted">例如 寶寶基金 100000、緊急備用金 6 個月</small></button></div>';
     } else {
       if (S.goalPage == null || S.goalPage >= d.goals.length) S.goalPage = 0;
       html += '<div class="car-track" id="goalTrack">' + d.goals.map((g, i) => {
