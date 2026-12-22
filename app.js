@@ -1450,7 +1450,7 @@
     // ② 存錢目標：一張一個目標，跟分析的圖表一樣左右滑
     const R = 46, C = 2 * Math.PI * R;
     html += '<div class="card car sv-goals"><div class="row sv-cap"><div class="sec" style="margin:0">存錢目標</div><span class="muted" style="font-size:12px">' +
-      (d.goals.length > 1 ? '左右滑・依順序分配' : '依順序分配') + '</span></div>';
+      (d.goals.length > 1 ? '左右滑・點卡片更新已存' : '點卡片更新已存') + '</span></div>';
     if (!d.goals.length) {
       html += '<button class="sv-empty" id="svNew"><b>＋</b><span>新增第一個存錢目標</span><small class="muted">例如 寶寶基金 100000、緊急預備金 6 個月</small></button></div>';
     } else {
@@ -1470,6 +1470,10 @@
       }).join('') + '</div>' +
         (d.goals.length > 1 ? '<div class="dots">' + d.goals.map((g, i) => '<i class="' + (i === S.goalPage ? 'on' : '') + '"></i>').join('') + '</div>' : '') + '</div>';
     }
+
+    // 各目標自己填的已存金額加起來，比儲蓄合計還多時提醒（通常是帳戶餘額忘了更新）
+    const savedSum = d.goals.reduce((s, g) => s + (g.saved || 0), 0);
+    if (savedSum > d.total) html += '<div class="muted" style="text-align:center;font-size:12px;margin:0 0 12px">各目標已存共 ' + money(savedSum) + '，比儲蓄合計多，記得更新帳戶餘額</div>';
 
     // ③ 近 6 個月存款走勢
     const hist = (d.history || []).filter(h => h.total != null);
@@ -1570,7 +1574,10 @@
     };
   }
 
-  /** 新增或修改目標；g 為 null 表示新增 */
+  /**
+   * 新增或修改目標；g 為 null 表示新增
+   * 已存金額（g.saved）：有填就用這個數字；留空白＝用剩下的存款依順序分配
+   */
   function goalSheet(g, idx) {
     const d = S.savings;
     const byMonths = g ? g.months > 0 : false;
@@ -1578,6 +1585,8 @@
       '<input id="gname" type="text" maxlength="20" placeholder="名稱，例如 寶寶基金" value="' + esc(g ? g.name : '') + '">' +
       '<div class="seg" id="gtype"><button data-t="amt" class="' + (byMonths ? '' : 'on') + '">固定金額</button><button data-t="mon" class="' + (byMonths ? 'on' : '') + '">幾個月支出</button></div>' +
       '<input id="gval" inputmode="numeric" pattern="[0-9]*" placeholder="' + (byMonths ? '月數，例如 6' : '金額，例如 100000') + '" value="' + (g ? (byMonths ? g.months : g.target) : '') + '">' +
+      '<div class="group">已存金額（留空白就依順序自動分配）</div>' +
+      '<input id="gsaved" inputmode="numeric" pattern="[0-9]*" placeholder="目前存了多少，例如 25000" value="' + (g && g.saved != null ? g.saved : '') + '">' +
       '<button class="btn dark" id="ok">儲存</button>';
     if (g) {
       inner += '<div class="btns" style="margin-top:10px">' +
@@ -1599,7 +1608,8 @@
     sh.querySelector('#ok').onclick = () => {
       const v = sh.querySelector('#gval').value;
       run('goalsave', { row: g ? g.row : '', name: sh.querySelector('#gname').value,
-        amount: type === 'amt' ? v : '', months: type === 'mon' ? v : '' }, '目標已儲存');
+        amount: type === 'amt' ? v : '', months: type === 'mon' ? v : '',
+        saved: sh.querySelector('#gsaved').value }, '目標已儲存');
     };
     if (g) {
       const up = sh.querySelector('#up'), down = sh.querySelector('#down');
