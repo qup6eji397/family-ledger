@@ -461,8 +461,19 @@
     if (who.indexOf('acct:') === 0) return i.account === who.slice(5);
     return i.owner === who;
   }
+  /**
+   * 顯示用的短帳戶名稱：自己的帳戶拿掉前面的人名，例如婷看到「國泰世華」。
+   * 另一人的帳戶維持全名（例如「宇辰國泰世華」），兩人的紀錄排在一起時才分得出來。
+   * 只用在畫面文字；篩選、儲存、送到後端的一律用全名。
+   * @param {string} name  帳戶全名（試算表「帳戶名稱」）
+   * @param {string} owner 已經有「誰的帳戶」標題時傳那個人的名字，會改成拿掉他的名字；沒傳就是自己
+   */
+  function acctName(name, owner) {
+    const n = String(name || ''), who = String(owner || (S.me && S.me.name) || '');
+    return who && n.length > who.length && n.indexOf(who) === 0 ? n.slice(who.length) : n;
+  }
   /** 下拉選單上顯示的名字 */
-  function whoLabel(f) { return f === 'all' ? '全部' : f.indexOf('acct:') === 0 ? f.slice(5) : f; }
+  function whoLabel(f) { return f === 'all' ? '全部' : f.indexOf('acct:') === 0 ? acctName(f.slice(5)) : f; }
   /** 帳戶篩選：自己的帳戶＋共同的帳戶 */
   function myAccounts() {
     return (S.me.accounts || []).filter(a => a.owner === S.me.name || a.owner === '共同').map(a => 'acct:' + a.name);
@@ -608,14 +619,14 @@
     const dateTxt = showYear ? '<span class="muted sm">' + r.date.slice(0, 4) + '/' + dayLabel(r.date) + '</span>' : '';
     let inner;
     if (kind === 'inc') {
-      inner = '<div class="main"><div class="cat inc-c">收入' + (r.account ? '<span class="tag">' + esc(r.account) + '</span>' : '') + dateTxt + '</div>' +
+      inner = '<div class="main"><div class="cat inc-c">收入' + (r.account ? '<span class="tag">' + esc(acctName(r.account)) + '</span>' : '') + dateTxt + '</div>' +
         '<div class="item">' + esc(r.item || '收入') + '</div></div>' +
         '<div class="amt inc num">+' + money(r.amount) + '<span class="chev">›</span></div>';
     } else {
       const tags = (r.source === '載具' ? '<span class="tag">載具</span>' : '') +
         (r.source === '分期' ? '<span class="tag">分期</span>' : '') +
         (!r.counted ? '<span class="tag">不算支出</span>' : '');
-      inner = '<div class="main"><div class="cat">' + esc(r.category) + (r.account ? '<span class="tag">' + esc(r.account) + '</span>' : '') + dateTxt + '</div>' +
+      inner = '<div class="main"><div class="cat">' + esc(r.category) + (r.account ? '<span class="tag">' + esc(acctName(r.account)) + '</span>' : '') + dateTxt + '</div>' +
         '<div class="item">' + esc(r.item || r.category) + tags + '</div></div>' +
         '<div class="amt num' + (r.counted ? '' : ' off') + '">-' + money(r.amount) + '<span class="chev">›</span></div>';
     }
@@ -841,15 +852,16 @@
     return d.getFullYear() + ' 年 ' + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日（' + '日一二三四五六'[d.getDay()] + '）';
   }
 
-  function optGrid(list, cur, attr) {
+  /** 選項按鈕；show 可以指定畫面上怎麼顯示（data 裡仍是原本的值） */
+  function optGrid(list, cur, attr, show) {
     return '<div class="opts">' + list.map(o =>
-      '<button class="opt' + (o === cur ? ' on' : '') + '" data-' + attr + '="' + esc(o) + '">' + esc(o) + '</button>').join('') + '</div>';
+      '<button class="opt' + (o === cur ? ' on' : '') + '" data-' + attr + '="' + esc(o) + '">' + esc(show ? show(o) : o) + '</button>').join('') + '</div>';
   }
 
   function accountOpts() {
     const o = S.options;
     const owners = Object.keys(o.accounts).sort((a, b) => (a === o.me ? -1 : b === o.me ? 1 : 0));
-    return owners.map(k => '<div class="group">' + esc(k) + ' 的帳戶</div>' + optGrid(o.accounts[k], E.d.account, 'acct')).join('');
+    return owners.map(k => '<div class="group">' + esc(k) + ' 的帳戶</div>' + optGrid(o.accounts[k], E.d.account, 'acct', n => acctName(n, k))).join('');
   }
 
   function ownerList() {
@@ -886,7 +898,7 @@
 
     // 帳戶＋歸屬
     h += '<div class="card f">' +
-      '<button class="frow" data-acc="acct"' + dis + '><span class="k">帳戶</span><span class="v" id="v-acct">' + esc(d.account || '未填') + '</span><i class="chev-d"></i></button>' +
+      '<button class="frow" data-acc="acct"' + dis + '><span class="k">帳戶</span><span class="v" id="v-acct">' + esc(acctName(d.account) || '未填') + '</span><i class="chev-d"></i></button>' +
       '<div class="acc" id="acc-acct"><div>' + accountOpts() + '</div></div>' +
       '<button class="frow" data-acc="owner"' + dis + '><span class="k" id="k-owner">' + (isTx ? '歸屬' : '誰的') + '</span><span class="v" id="v-owner">' + esc(d.owner) + '</span><i class="chev-d"></i></button>' +
       '<div class="acc" id="acc-owner"><div id="ownerOpts">' + optGrid(ownerList(), d.owner, 'owner') + '</div></div>' +
@@ -979,7 +991,7 @@
     const pick = (attr, key, label) => app.querySelectorAll('[data-' + attr + ']').forEach(b => b.onclick = () => {
       d[key] = b.dataset[attr];
       app.querySelectorAll('[data-' + attr + ']').forEach(x => x.classList.toggle('on', x === b));
-      document.getElementById(label).textContent = d[key];
+      document.getElementById(label).textContent = key === 'account' ? acctName(d[key]) : d[key];
       setTimeout(() => toggleAcc(null), ANIM_ON ? 120 : 0);
       updateSaveBtn();
     });
@@ -1466,7 +1478,7 @@
           '<text class="ring-pct" x="60" y="67" text-anchor="middle" font-size="22" font-weight="700" fill="#141414" data-p="' + Math.round(p * 100) + '">0%</text></svg>' +
           '<div class="sv-name">' + esc(g.name) + (done ? ' ✓' : '') + '</div>' +
           '<div class="num sv-amt">' + money(g.got) + ' / ' + money(g.target) + '</div>' +
-          '<div class="muted sv-sub">' + sub + (g.months ? '・' + g.months + ' 個月支出' : '') + (g.account ? '<br>看帳戶「' + esc(g.account) + '」' : '') + '</div></button></div>';
+          '<div class="muted sv-sub">' + sub + (g.months ? '・' + g.months + ' 個月支出' : '') + (g.account ? '<br>看帳戶「' + esc(acctName(g.account)) + '」' : '') + '</div></button></div>';
       }).join('') + '</div>' +
         (d.goals.length > 1 ? '<div class="dots">' + d.goals.map((g, i) => '<i class="' + (i === S.goalPage ? 'on' : '') + '"></i>').join('') + '</div>' : '') + '</div>';
     }
@@ -1561,7 +1573,7 @@
     const d = S.savings;
     if (!d.accounts.length) return toast('請先在帳戶表新增類型是「儲蓄」的帳戶');
     const sh = openSheet('<h3>更新存款餘額</h3><p class="muted">沒變的帳戶留空白就好。</p>' +
-      d.accounts.map((a, i) => '<div class="group">' + esc(a.name) + (a.balance != null ? '（上次 ' + money(a.balance) + '）' : '') + '</div>' +
+      d.accounts.map((a, i) => '<div class="group">' + esc(acctName(a.name)) + (a.balance != null ? '（上次 ' + money(a.balance) + '）' : '') + '</div>' +
         '<input data-acc="' + i + '" inputmode="numeric" pattern="[0-9]*" placeholder="新的餘額">').join('') +
       '<button class="btn dark" id="ok">儲存</button>');
     sh.querySelector('input').focus();
@@ -1588,7 +1600,7 @@
       '<input id="gval" inputmode="numeric" pattern="[0-9]*" placeholder="' + (byMonths ? '月數，例如 6' : '金額，例如 100000') + '" value="' + (g ? (byMonths ? g.months : g.target) : '') + '">' +
       '<div class="group">對應帳戶（這個目標的錢放在哪裡）</div>' +
       '<select id="gacct"><option value="">不指定</option>' + d.accounts.map(a =>
-        '<option value="' + esc(a.name) + '"' + (g && g.account === a.name ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select>' +
+        '<option value="' + esc(a.name) + '"' + (g && g.account === a.name ? ' selected' : '') + '>' + esc(acctName(a.name)) + '</option>').join('') + '</select>' +
       '<div class="group" id="gsavedLabel"></div>' +
       '<input id="gsaved" inputmode="numeric" pattern="[0-9]*" placeholder="目前存了多少，例如 25000" value="' + (g && g.saved != null ? g.saved : '') + '">' +
       '<button class="btn dark" id="ok">儲存</button>';
@@ -1899,8 +1911,8 @@
     let html = '';
     Object.keys(groups).forEach(k => {
       html += '<div class="grp-t">' + esc(k) + '</div><div class="card lst">' + groups[k].map(a =>
-        '<button class="li-row" data-acct="' + esc(a.name) + '"><span class="li-2"><span>' + esc(a.name) + '</span><small class="muted">' +
-        esc([a.type, a.closing ? '每月 ' + a.closing + ' 號結帳' : '', a.debit ? '從 ' + a.debit + ' 扣款' : ''].filter(Boolean).join('・')) +
+        '<button class="li-row" data-acct="' + esc(a.name) + '"><span class="li-2"><span>' + esc(acctName(a.name, k)) + '</span><small class="muted">' +
+        esc([a.type, a.closing ? '每月 ' + a.closing + ' 號結帳' : '', a.debit ? '從 ' + acctName(a.debit, k) + ' 扣款' : ''].filter(Boolean).join('・')) +
         '</small></span><span class="chev">›</span></button>').join('') + '</div>';
     });
     html += subBar('＋ 新增', 'add');
@@ -1920,16 +1932,16 @@
     const row = (key, label, val) => '<button class="frow" data-acc="' + key + '"><span class="k">' + label + '</span><span class="v" id="v-' + key + '">' + esc(val) + '</span><i class="chev-d"></i></button>';
     let html = '<div class="form">';
     html += '<div class="card f">' + (a
-      ? '<div class="frow"><span class="k">名稱</span><span class="v">' + esc(a.name) + '</span></div>'
-      : '<div class="k" style="padding:14px 0 8px;font-weight:700">帳戶名稱</div><input id="aname" class="tin" type="text" maxlength="20" placeholder="例如 婷台新信用卡">') + '</div>';
+      ? '<div class="frow"><span class="k">名稱</span><span class="v">' + esc(acctName(a.name)) + '</span></div>'
+      : '<div class="k" style="padding:14px 0 8px;font-weight:700">帳戶名稱</div><input id="aname" class="tin" type="text" maxlength="20" placeholder="例如 ' + esc(S.me.name) + '台新銀行">') + '</div>';
     html += '<div class="card f">' +
       row('type', '類型', d.type) + '<div class="acc" id="acc-type"><div>' + optGrid(A.types, d.type, 'type') + '</div></div>' +
       row('owner', '所屬人', d.owner) + '<div class="acc" id="acc-owner"><div>' + optGrid(A.owners, d.owner, 'owner') + '</div></div>' +
-      row('debit', '扣款帳戶', d.debit || '不用') + '<div class="acc" id="acc-debit"><div>' + optGrid(debits, d.debit || '不用', 'debit') + '</div></div>' +
+      row('debit', '扣款帳戶', acctName(d.debit) || '不用') + '<div class="acc" id="acc-debit"><div>' + optGrid(debits, d.debit || '不用', 'debit', n => acctName(n)) + '</div></div>' +
       '<div class="acc' + (/信用卡/.test(d.type) ? ' open' : '') + '" id="closingWrap"><div><label class="frow"><span class="k">結帳日</span>' +
       '<span class="amtbox"><input id="closing" inputmode="numeric" pattern="[0-9]*" value="' + d.closing + '" placeholder="例如 13" style="font-size:18px;width:4em"><span class="muted">號</span></span></label></div></div>' +
       '</div>';
-    if (a) html += '<div class="muted note">帳戶名稱不能改，因為過去的紀錄都用這個名稱。需要改名請在試算表處理。</div>';
+    if (a) html += '<div class="muted note">帳戶名稱不能改，因為過去的紀錄都用這個名稱。試算表裡的全名是「' + esc(a.name) + '」。</div>';
     html += '</div>' + subBar('儲存', 'save', !!a);
     mount(html);
 
@@ -1944,7 +1956,7 @@
       const v = b.dataset[attr];
       d[attr] = attr === 'debit' && v === '不用' ? '' : v;
       app.querySelectorAll('[data-' + attr + ']').forEach(x => x.classList.toggle('on', x === b));
-      document.getElementById('v-' + attr).textContent = v;
+      document.getElementById('v-' + attr).textContent = attr === 'debit' ? acctName(v) : v;
       if (attr === 'type') document.getElementById('closingWrap').classList.toggle('open', /信用卡/.test(v));
       setTimeout(() => toggleAcc(null), ANIM_ON ? 120 : 0);
       upd();
@@ -1987,7 +1999,7 @@
       const d = new Date(dt + 'T00:00:00');
       const chip = done ? '已繳' : (b.soon || b.left < 0 ? leftLabel(b.left) : (d.getMonth() + 1) + '/' + d.getDate());
       return '<button class="bl' + (done ? ' done' : '') + '" data-bill="' + esc(b.id) + '"><span class="bl-d"><b>' + d.getDate() + '</b><small>週' + WEEK[d.getDay()] + '</small></span>' +
-        '<span class="bl-n"><span>' + esc(b.name) + (done ? ' ✓' : '') + '</span><small class="muted">' + esc([b.who, b.cycle, b.account].filter(Boolean).join('・')) + '</small></span>' +
+        '<span class="bl-n"><span>' + esc(b.name) + (done ? ' ✓' : '') + '</span><small class="muted">' + esc([b.who, b.cycle, acctName(b.account)].filter(Boolean).join('・')) + '</small></span>' +
         '<span class="bl-r"><b class="num">' + (b.amount == null ? '不固定' : money(b.amount)) + '</b><i class="bl-c' + (!done && (b.soon || b.left < 0) ? ' hot' : '') + '">' + chip + '</i></span></button>';
     };
     const unpaid = B.unpaid.filter(pass), paid = B.paid.filter(pass);
@@ -2035,7 +2047,7 @@
       '<div class="acc" id="acc-mon"><div>' + optGrid(Array.from({ length: 12 }, (_, i) => (i + 1) + ' 月'), (d.month || 1) + ' 月', 'mo').replace('class="opts"', 'class="opts four"') + '</div></div></div></div>' +
       '<label class="frow"><span class="k">幾號到期</span><span class="amtbox"><input id="bday" inputmode="numeric" pattern="[0-9]*" value="' + (d.day || '') + '" placeholder="例如 25" style="font-size:18px;width:4em;text-align:right"><span class="muted">號</span></span></label>' +
       row('who', '誰要繳', d.who) + '<div class="acc" id="acc-who"><div>' + optGrid(B.users.concat(['共同']), d.who, 'wh') + '</div></div>' +
-      row('acct', '從哪裡付', d.account || '不指定') + '<div class="acc" id="acc-acct"><div>' + optGrid(['不指定'].concat(B.accounts), d.account || '不指定', 'ac') + '</div></div>' +
+      row('acct', '從哪裡付', acctName(d.account) || '不指定') + '<div class="acc" id="acc-acct"><div>' + optGrid(['不指定'].concat(B.accounts), d.account || '不指定', 'ac', n => acctName(n)) + '</div></div>' +
       '</div>';
     html += '<div class="card f"><div class="k" style="padding:14px 0 8px;font-weight:700">提前提醒（早上 8 點推到 LINE）</div>' +
       optGrid(Object.keys(LEADS).map(k => LEADS[k]), LEADS[d.lead] || '3 天前', 'ld').replace('class="opts"', 'class="opts four"') +
@@ -2065,7 +2077,7 @@
     pick('cy', v => { d.cycle = v; document.getElementById('v-cycle').textContent = v; document.getElementById('monWrap').classList.toggle('open', v !== '每月'); document.getElementById('monK').textContent = monthLabel(); close(); });
     pick('mo', v => { d.month = parseInt(v, 10); document.getElementById('v-mon').textContent = v; close(); });
     pick('wh', v => { d.who = v; document.getElementById('v-who').textContent = v; close(); });
-    pick('ac', v => { d.account = v === '不指定' ? '' : v; document.getElementById('v-acct').textContent = v; close(); });
+    pick('ac', v => { d.account = v === '不指定' ? '' : v; document.getElementById('v-acct').textContent = acctName(v); close(); });
     pick('ld', v => { d.lead = Number(Object.keys(LEADS).find(k => LEADS[k] === v)); });
     pick('ct', v => { d.category = v; document.getElementById('v-cat').textContent = v; close(); });
     document.getElementById('recT').onclick = () => {
@@ -2123,7 +2135,7 @@
     if (!R.list.length) html += '<div class="card"><div class="muted" style="text-align:center;padding:24px 0;line-height:1.8">發票都對完了<br>下個月匯入載具後再來</div></div>';
     html += R.list.map(c => {
       const cands = c.cands.map(t => '<button class="rc-cand" data-link="' + esc(c.inv) + '" data-tx="' + esc(t.id) + '"><span class="li-2"><span>' + esc(t.item) + '</span><small class="muted">' +
-        md(t.date) + '・' + esc(t.account || t.category) + '</small></span><span class="num">' + money(t.amount) + '</span><span class="rc-yes">就是這筆</span></button>').join('');
+        md(t.date) + '・' + esc(acctName(t.account) || t.category) + '</small></span><span class="num">' + money(t.amount) + '</span><span class="rc-yes">就是這筆</span></button>').join('');
       return '<div class="card rc" data-inv="' + esc(c.inv) + '">' +
         '<div class="row"><span class="muted" style="font-size:13px">' + md(c.date) + (c.owner ? '・' + esc(c.owner) + '的載具' : '') + (c.later ? '・之後再說' : '') + '</span><span class="tag">' + esc(c.guess) + '</span></div>' +
         '<div class="rc-top"><b>' + esc(c.store || '載具消費') + '</b><b class="num">' + money(c.amount) + '</b></div>' +
