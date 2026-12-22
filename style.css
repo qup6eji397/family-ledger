@@ -598,3 +598,7 @@ button.notice { display: flex; justify-content: space-between; align-items: cent
 .rc .acc .opts { padding-top: 10px; }
 .rc-act2 { display: flex; justify-content: center; gap: 24px; margin-top: 10px; }
 .rc-act2 button { font-size: 13px; color: var(--sub); padding: 4px 6px; }
+
+/* 對帳：做完的那張連高度一起收掉，下面的卡片直接補上來 */
+.rc.rm { height: 0 !important; padding-top: 0; padding-bottom: 0; margin-bottom: 0; opacity: 0; overflow: hidden;
+  transition: height .3s var(--ease), padding .3s var(--ease), margin .3s var(--ease), opacity .2s; }

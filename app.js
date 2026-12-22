@@ -2105,17 +2105,29 @@
     html += subBar('', '');
     mount(html);
     document.getElementById('back').onclick = () => go('detail');
-    // 做完一張：那張卡片收起來，再換成新的清單；明細要重抓（金額、發票號碼可能變了）
-    const run = async (inv, body, msg) => {
+    // 做完一張：那張卡片馬上往上收起來（高度一起縮掉，不留空格），張數立刻減一；
+    // 存檔在背景依序送出，可以連續一直按下一張，不用等。失敗才重新載入清單。
+    const big = app.querySelector('.hero .big');
+    const run = (inv, body, msg) => {
       const card = app.querySelector('.rc[data-inv="' + CSS.escape(inv) + '"]');
-      if (card) card.classList.add('gone');
-      try {
-        S.recon = await api('recondo', Object.assign({ inv: inv }, body));
-        S.monthStale = true; delete S.monthCache[S.ym];
-        if (S.month) S.month.pendingRecon = S.recon.list.length;
-        toast(msg);
-        setTimeout(() => { if (location.hash === '#me/recon') { const y = SC.scrollTop; S.nextAnim = null; renderRecon(); scrollToY(y); } }, 260);
-      } catch (e) { if (card) card.classList.remove('gone'); toast(e.message); }
+      if (!card || card.dataset.busy) return;
+      card.dataset.busy = 1;
+      card.style.height = card.offsetHeight + 'px';
+      void card.offsetHeight;                       // 先固定住現在的高度，下一步才有收合動畫
+      card.classList.add('rm');
+      setTimeout(() => card.remove(), ANIM_ON ? 320 : 0);
+      R.list = R.list.filter(x => x.inv !== inv);
+      big.textContent = R.list.length + ' 張';
+      if (S.month) S.month.pendingRecon = R.list.length;
+      toast(msg);
+      if (!R.list.length) setTimeout(() => { S.nextAnim = null; renderRecon(); }, 340);
+      S.reconQ = (S.reconQ || Promise.resolve()).then(() => api('recondo', Object.assign({ inv: inv }, body)))
+        .then(() => { S.monthStale = true; S.monthCache = {}; })
+        .catch(async e => {
+          toast(e.message);
+          try { S.recon = await api('recon'); } catch (x) { /* 讀不到就維持原狀 */ }
+          if (location.hash === '#me/recon') { S.nextAnim = null; renderRecon(); }
+        });
     };
     const find = inv => R.list.find(x => x.inv === inv);
     app.querySelectorAll('[data-link]').forEach(b => b.onclick = () => run(b.dataset.link, { do: 'link', tx: b.dataset.tx }, '已對上，發票號碼帶進那一筆了'));
