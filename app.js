@@ -2100,7 +2100,8 @@
         '<div class="rc-act"><button class="btn dark" data-add="' + esc(c.inv) + '">記成「' + esc(c.guess) + '」</button>' +
         '<button class="btn" data-cat="' + esc(c.inv) + '">改分類</button></div>' +
         '<div class="acc" id="rcCat-' + esc(c.inv) + '"><div>' + optGrid(R.categories, c.guess, 'rcc').replace(/data-rcc="/g, 'data-inv2="' + esc(c.inv) + '" data-rcc="') + '</div></div>' +
-        '<div class="rc-act2"><button data-ex="' + esc(c.inv) + '">' + esc(R.excluded) + '的</button><button data-later="' + esc(c.inv) + '">之後再說</button></div></div>';
+        '<div class="rc-act2">' + (R.excludedList || [R.excluded]).map(x => '<button data-ex="' + esc(c.inv) + '" data-exo="' + esc(x) + '">' + esc(x) + '的</button>').join('') +
+        '<button data-later="' + esc(c.inv) + '">之後再說</button></div></div>';
     }).join('');
     html += subBar('', '');
     mount(html);
@@ -2134,7 +2135,7 @@
     app.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const c = find(b.dataset.add); run(c.inv, { do: 'add', category: c.guess }, '記成' + c.guess); });
     app.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => document.getElementById('rcCat-' + b.dataset.cat).classList.toggle('open'));
     app.querySelectorAll('[data-rcc]').forEach(b => b.onclick = () => run(b.dataset.inv2, { do: 'add', category: b.dataset.rcc }, '記成' + b.dataset.rcc));
-    app.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => run(b.dataset.ex, { do: 'ex' }, '標成' + R.excluded + '的，不算進支出'));
+    app.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => run(b.dataset.ex, { do: 'ex', owner: b.dataset.exo }, '標成' + b.dataset.exo + '的，不算進支出'));
     app.querySelectorAll('[data-later]').forEach(b => b.onclick = () => run(b.dataset.later, { do: 'later' }, '之後再說，排到最後'));
   }
 
