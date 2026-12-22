@@ -151,7 +151,7 @@
    * 只存在這支手機的 LINE 裡，不會上傳到任何地方。
    * ========================================================== */
   const CACHE_KEY = 'family-ledger-cache-v1';
-  const PERSIST_APIS = ['boot', 'month', 'report', 'savings', 'mine', 'savdeposit', 'savdelete', 'goalsave', 'goalmove', 'goaldel', 'setme', 'savetx', 'saveinc', 'convert', 'delete', 'delinc', 'undo', 'undoinc', 'split', 'toinst'];
+  const PERSIST_APIS = ['boot', 'month', 'report', 'savings', 'mine', 'savdelete', 'goalsave', 'goalmove', 'goaldel', 'setme', 'savetx', 'saveinc', 'convert', 'delete', 'delinc', 'undo', 'undoinc', 'split', 'toinst'];
   function persist() {
     try {
       localStorage.setItem(CACHE_KEY, JSON.stringify({
@@ -1516,9 +1516,6 @@
       '<div class="big num" id="svTotal">' + money(S.svShownTotal || 0) + '</div>' +
       '<div class="foot"><span>本月存入 <b class="num">' + money(saved) + '</b></span>' +
       '<span>可以撐 <b class="num">' + (d.runway == null ? '—' : d.runway) + '</b> 個月</span></div></div>';
-    html += '<button class="btn dark sv-add" id="svAdd">記一筆存入</button>';
-    // 在 LINE 裡按了會回聊天室，先告訴使用者回去要打什麼
-    if (inLine() && d.accounts.length) html += '<div class="muted" style="text-align:center;margin:-4px 0 12px">會回到聊天室，打「存 ' + esc(d.accounts[d.accounts.length - 1].name) + ' 5000」就記好了</div>';
 
     // ② 圖表卡片：左右滑，第一頁各帳戶佔比，第二頁近 12 個月的合計
     const accts = d.accounts.map(a => ({ name: a.name, amt: a.balance || 0, rows: entries.filter(e => e.account === a.name) }))
@@ -1577,7 +1574,6 @@
     const from = S.svShownTotal || 0;
     S.svShownTotal = d.total;
 
-    document.getElementById('svAdd').onclick = () => inLine() ? liff.closeWindow() : depositSheet();
     const ag = document.getElementById('addgoal');
     if (ag) ag.onclick = () => goalSheet(null);
     app.querySelectorAll('[data-goal]').forEach(b => b.onclick = () => goalSheet(d.goals[Number(b.dataset.goal)], Number(b.dataset.goal)));
@@ -1651,37 +1647,6 @@
     } catch (e) { toast(e.message); return false; }
   }
 
-  /**
-   * 是不是在 LINE 裡面打開的
-   * 是：「記一筆存入」直接關掉網頁，回到聊天室打字記（婷的習慣）
-   * 否：電腦瀏覽器沒有聊天室可以回，LINE 也不保證關得掉，所以改開下面的填寫視窗
-   */
-  function inLine() { return !!(window.liff && liff.isInClient && liff.isInClient()); }
-
-  /** 記一筆存入（電腦瀏覽器用）：選帳戶、填金額；跟在 LINE 打「存 寶寶基金 5000」一樣 */
-  function depositSheet() {
-    const list = S.savings.accounts.map(a => a.name);
-    if (!list.length) return toast('請先在帳戶表新增類型是「儲蓄」的帳戶');
-    let pick = list.indexOf(S.svOpen) >= 0 ? S.svOpen : list.length === 1 ? list[0] : '';
-    const sh = openSheet('<h3>記一筆存入</h3><p class="muted">這是轉存，不算支出，會從可動用裡扣掉。</p>' +
-      '<div class="opts">' + list.map(n => '<button class="opt' + (n === pick ? ' on' : '') + '" data-v="' + esc(n) + '">' + esc(acctName(n)) + '</button>').join('') + '</div>' +
-      '<input id="amt2" inputmode="numeric" pattern="[0-9]*" placeholder="存入的金額，例如 5000">' +
-      '<button class="btn dark" id="ok">存入</button>');
-    sh.querySelectorAll('.opt').forEach(b => b.onclick = () => {
-      pick = b.dataset.v;
-      sh.querySelectorAll('.opt').forEach(x => x.classList.toggle('on', x === b));
-    });
-    const ok = sh.querySelector('#ok');
-    ok.onclick = async () => {
-      const amount = sh.querySelector('#amt2').value.replace(/[,，\s]/g, '');
-      if (!pick) return toast('請選要存到哪個帳戶');
-      if (!/^\d+$/.test(amount) || !Number(amount)) return toast('請輸入金額');
-      ok.disabled = true;   // 避免連按兩下存成兩筆
-      if (await savRun('savdeposit', { account: pick, amount: amount }, '已存入 ' + money(Number(amount)))) sh.close();
-      else ok.disabled = false;
-    };
-  }
-
   /** 看一筆存入；自己記的可以刪除 */
   function entrySheet(e) {
     if (!e) return;
@@ -1697,7 +1662,7 @@
 
   /**
    * 新增或修改目標；g 為 null 表示新增
-   * 對應帳戶（g.account）：選了就看那個帳戶的餘額，下面的已存金額藏起來，要存錢請用「記一筆存入」
+   * 對應帳戶（g.account）：選了就看那個帳戶的餘額，下面的已存金額藏起來，存錢一律在 LINE 打字（存 寶寶基金 5000）
    * 已存金額（g.saved）：沒有對應帳戶時，有填就用這個數字；留空白＝用剩下的存款依順序分配
    */
   function goalSheet(g, idx) {
