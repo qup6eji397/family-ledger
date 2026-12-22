@@ -110,7 +110,7 @@ main { max-width: 480px; margin: 0 auto; padding: 14px 14px 24px; }
 .opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .opt { background: #f1f1f1; border-radius: 18px; padding: 10px 4px; font-size: 14px; text-align: center; }
 .opt.on { background: var(--ink); color: #fff; }
-.sheet input { width: 100%; font-size: 18px; padding: 12px; border: 1px solid #ddd; border-radius: 12px; margin-bottom: 12px; }
+.sheet input, .sheet select { width: 100%; box-sizing: border-box; background: #fff; color: inherit; font-size: 18px; padding: 12px; border: 1px solid #ddd; border-radius: 12px; margin-bottom: 12px; }
 
 /* ---------- 狀態 ---------- */
 .state { text-align: center; padding: 60px 20px; color: var(--sub); }
