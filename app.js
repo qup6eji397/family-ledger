@@ -7,7 +7,7 @@
  *   #edit/<交易ID>  點一筆支出進來編輯（欄位在原地展開，按「儲存」一次送出）
  *   #inc/<收入ID>   點一筆收入進來編輯（可以跟支出互換）
  *   #analysis      分析：月報（誰付的、比上月）＋分類圓餅圖
- *   #savings       存款：可以撐幾個月、更新餘額、存錢目標
+ *   #savings       存款：版面跟分析頁一樣；記存入、每個帳戶的存入明細、存錢目標
  *   #me            我的：本週打勾、個人設定、怎麼記帳
  * 聊天室小按鈕打開時網址帶 ?p=頁面代號
  *
@@ -49,12 +49,39 @@
    * 新增紀錄的話 LINE 會把上方標題列換成有網址、返回鍵的瀏覽器模式。
    */
   function go(page) {
-    history.replaceState(null, '', location.pathname + location.search + '#' + page);
+    S.page = page;
+    syncUrl();
     route();
+  }
+  /**
+   * 目前在哪一頁一律看 S.page，不看網址。
+   * 原因：LINE 剛打開網頁時，網址 # 後面放的是登入資料（access_token…），liff.init 才會用掉。
+   * 以前直接把 # 後面當成頁面代號，認不得就畫出「明細」，等登入完才跳到存款或我的。
+   */
+  function pageHash() { return '#' + S.page; }
+  /** 把頁面代號寫回網址。登入完成前不能改，會洗掉 LINE 放在 # 後面的登入資料 */
+  function syncUrl() {
+    if (S.ready) history.replaceState(null, '', location.pathname + location.search + '#' + S.page);
+  }
+  /** # 後面是不是我們的頁面代號（不是的話通常是 LINE 的登入資料） */
+  function isPage(h) { return /^(detail|analysis|savings|me|(edit|inc|me)\/.+)$/.test(h); }
+  /** 網址的 # 被改掉時（例如按上一頁）才會跑到這裡；認不得的就不理它 */
+  function onHashChange() {
+    const h = location.hash.slice(1);
+    if (!isPage(h) || h === S.page) return;
+    S.page = h;
+    route();
+  }
+  /** 重新登入後要回來的網址：用 ?p= 帶頁面代號，登入轉址時才不會遺失 */
+  function backUrl() {
+    const m = S.page.match(/^(edit|inc)\/(.+)$/);
+    const p = m ? m[1] + '&id=' + m[2] : S.page === 'me/bills' ? 'bills' : S.page.split('/')[0];
+    return location.origin + location.pathname + '?p=' + p;
   }
 
   /** 全域狀態 */
   const S = {
+    page: 'detail',      // 目前的頁面代號，例如 savings、me/cats、edit/交易ID
     me: null,            // 目前使用者 { name, accent, users }
     ym: thisMonth(),     // 正在看的月份 'YYYY-MM'
     who: 'all',          // 篩選：all／名字／共同
@@ -112,7 +139,7 @@
     if (j.ok && PERSIST_APIS.indexOf(name) >= 0) setTimeout(persist, 0);   // 存一份到手機，下次打開先顯示
     if (!j.ok) {
       // 憑證過期：重新登入一次
-      if (/過期/.test(j.error || '')) { liff.logout(); liff.login({ redirectUri: location.href }); }
+      if (/過期/.test(j.error || '')) { liff.logout(); liff.login({ redirectUri: backUrl() }); }
       throw new Error(j.error || '發生錯誤');
     }
     return j.data;
@@ -124,7 +151,7 @@
    * 只存在這支手機的 LINE 裡，不會上傳到任何地方。
    * ========================================================== */
   const CACHE_KEY = 'family-ledger-cache-v1';
-  const PERSIST_APIS = ['boot', 'month', 'report', 'savings', 'mine', 'savupdate', 'goalsave', 'goalmove', 'goaldel', 'setme', 'savetx', 'saveinc', 'convert', 'delete', 'delinc', 'undo', 'undoinc', 'split', 'toinst'];
+  const PERSIST_APIS = ['boot', 'month', 'report', 'savings', 'mine', 'savdeposit', 'savdelete', 'goalsave', 'goalmove', 'goaldel', 'setme', 'savetx', 'saveinc', 'convert', 'delete', 'delinc', 'undo', 'undoinc', 'split', 'toinst'];
   function persist() {
     try {
       localStorage.setItem(CACHE_KEY, JSON.stringify({
@@ -196,9 +223,9 @@
     else if (kind === 'analysis') h = monthBar + hero + '<div class="sk-seg"></div>' +
       card('<div class="sk-ring"></div><div class="sk-row sk-legend">' + ln('18%') + ln('18%') + ln('18%') + ln('18%') + '</div>') +
       card(Array(4).fill(row(ln('35%'), ln('24%'))).join(''));
-    else if (kind === 'savings') h = '<div class="sk-hero">' + '<div class="sk-row">' + ln('22%') + ln('16%') + '</div><div class="sk-row">' + ln('50%', 'big') + ln('22%', 'mid') + '</div><div class="sk-row">' + ln('28%') + ln('34%') + '</div></div>' +
-      card(row(ln('26%'), '') + '<div class="sk-ring small"></div>' + ln('34%', 'ctr') + ln('46%', 'ctr thin')) +
-      card(row(ln('30%'), ln('16%')) + '<i class="sk chart"></i>');
+    else if (kind === 'savings') h = hero + '<div class="sk-seg"></div>' +
+      card('<div class="sk-ring"></div><div class="sk-row sk-legend">' + ln('24%') + ln('24%') + '</div>') +
+      card(Array(3).fill(row(ln('35%'), ln('24%'))).join(''));
     else if (kind === 'me') h = card('<div class="sk-row sk-prof"><i class="sk av"></i><div class="sk-col">' + ln('30%') + ln('48%', 'thin') + '</div></div>') +
       card(row(ln('24%'), ln('36%')) + Array(2).fill('<div class="sk-dots">' + ln('36px') + Array(7).fill('<i class="sk dot"></i>').join('') + '</div>').join('')) +
       card(Array(2).fill(row('<i class="sk ic"></i>' + ln('40%'), ln('16%'))).join('')) +
@@ -256,7 +283,7 @@
    * ========================================================== */
   const TAB_ORDER = ['detail', 'analysis', 'savings', 'me'];
   function route() {
-    const h = location.hash.replace(/^#/, '') || 'detail';
+    const h = S.page;
     const isSub = h.startsWith('edit/') || h.startsWith('inc/') || h.startsWith('me/');   // 子頁面：從右邊滑入、隱藏分頁列
     const prev = S.lastHash || '';
     // 動畫方向：往深一層從右邊滑入、往回一層從左邊滑回、同一層換頁淡入
@@ -296,7 +323,9 @@
       if (!S[key + 'Fresh']) {
         api(key).then(d => {
           S[key + 'Fresh'] = true;
-          if (location.hash === '#' + hash) { const y = SC.scrollTop; render(d); scrollToY(y); } else S[key] = d;
+          if (pageHash() !== '#' + hash) { S[key] = d; return; }
+          if (JSON.stringify(d) === JSON.stringify(S[key])) return;   // 沒有變動就不重畫，避免閃一下
+          const y = SC.scrollTop; render(d, true); scrollToY(y);
         }).catch(() => {});
       }
     } else {
@@ -403,7 +432,7 @@
     const hasCache = useCache !== false && S.month && S.month.ym === S.ym;
     if (!hasCache) {
       // 已經有畫面時只把列表變淡，不整頁換成「載入中」
-      if (app.querySelector('.hero') && !app.classList.contains('skel')) app.classList.add('loading'); else showSkeleton(skelKind(location.hash));
+      if (app.querySelector('.hero') && !app.classList.contains('skel')) app.classList.add('loading'); else showSkeleton(skelKind(pageHash()));
       try { S.month = await api('month', { ym: S.ym, who: 'all' }); S.monthStale = false; S.monthCache[S.ym] = S.month; }
       catch (e) { app.classList.remove('loading'); return toast(e.message); }
     }
@@ -439,7 +468,7 @@
       const same = sameMonth(S.month, d);
       S.month = d; S.monthStale = false;
       if (same) return;   // 沒有變動就不重畫
-      if (location.hash === '' || location.hash === '#detail') { const y = SC.scrollTop; drawDetail(true); scrollToY(y); }
+      if (pageHash() === '#detail') { const y = SC.scrollTop; drawDetail(true); scrollToY(y); }
     }).catch(() => {});
   }
 
@@ -481,13 +510,13 @@
 
   /** 分析頁「按年」時用整年的資料，其他時候用這個月 */
   function anaSrc() {
-    return (S.anaYear && location.hash === '#analysis' && S.yearCache[S.anaY]) || S.month;
+    return (S.anaYear && pageHash() === '#analysis' && S.yearCache[S.anaY]) || S.month;
   }
 
   /**
    * 依篩選算出上方卡片的數字。
    * 有用「存」轉進存款時，大數字＝收入－支出－存入，標題寫「可動用（已扣存款）」；支出不變。
-   * 手動更新餘額不算存入。帳戶篩選不扣，因為存入紀錄沒有記是從哪個帳戶轉出的。
+   * 手動更新餘額不算存入。篩選帳戶時，只扣從那個帳戶轉出的（x.from，來自試算表「設定」的「存款轉出帳戶_名字」）。
    */
   function heroNumbers(who) {
     const m = anaSrc();
@@ -495,11 +524,12 @@
     const income = m.incomes.filter(i => passInc(i, who)).reduce((s, r) => s + r.amount, 0);
     const acct = who.indexOf('acct:') === 0;
     // 舊快取沒有 deposits 時當作 0，等背景更新
-    const saved = (m.deposits || []).filter(x => who === 'all' || x.name === who).reduce((s, x) => s + x.amt, 0);
+    const saved = acct && !income ? 0   // 只有支出的帳戶顯示花了多少，不是可動用，所以不扣
+      : (m.deposits || []).filter(x => who === 'all' || x.name === who || (acct && x.from === who.slice(5))).reduce((s, x) => s + x.amt, 0);
     const pre = m.year ? m.ym + ' 年' : '';
     let label = who === 'all' ? (m.year ? pre + '結餘' : '本月結餘') : who === '共同' ? pre + '共同支出'
       : acct ? whoLabel(who) + (income ? '的結餘' : '的支出') : who + (m.year ? ' ' + pre : '的') + '結餘';
-    if (saved) label = (who === 'all' ? (m.year ? pre : '本月') : who + (m.year ? ' ' + pre : '')) + '可動用（已扣存款）';
+    if (saved) label = (who === 'all' ? (m.year ? pre : '本月') : whoLabel(who) + (m.year ? ' ' + pre : '')) + '可動用（已扣存款）';
     // 只有支出的帳戶（信用卡）直接顯示花了多少，比顯示負數好懂
     const big = who === '共同' || (acct && !income) ? expense : income - expense - saved;
     return { expense: expense, income: income, saved: saved, label: label, big: big };
@@ -783,7 +813,7 @@
       (kind === 'inc' ? S.month.incomes : S.month.records).push(r || rec);
       S.highlight = id;
       recalcMonth();
-      if (location.hash === '' || location.hash === '#detail') { const y = SC.scrollTop; drawDetail(); scrollToY(y); }
+      if (pageHash() === '#detail') { const y = SC.scrollTop; drawDetail(); scrollToY(y); }
       toast('已復原');
     } catch (e) { toast(e.message); }
   }
@@ -1198,7 +1228,7 @@
     if ((!S.month || S.month.ym !== S.ym) && S.monthCache[S.ym]) S.month = S.monthCache[S.ym];
     const hasMonth = useCache !== false && S.month && S.month.ym === S.ym;
     if (!hasMonth) {
-      if (app.querySelector('.hero') && !app.classList.contains('skel')) app.classList.add('loading'); else showSkeleton(skelKind(location.hash));
+      if (app.querySelector('.hero') && !app.classList.contains('skel')) app.classList.add('loading'); else showSkeleton(skelKind(pageHash()));
       try { S.month = await api('month', { ym: S.ym, who: 'all' }); S.monthStale = false; S.monthCache[S.ym] = S.month; }
       catch (e) { app.classList.remove('loading'); return toast(e.message); }
     }
@@ -1209,7 +1239,7 @@
       const ym = S.ym;
       api('report', { ym: ym }).then(d => {
         S.report = d; S.reportStale = false;
-        if (location.hash === '#analysis' && S.ym === ym) drawReportNotes();
+        if (pageHash() === '#analysis' && S.ym === ym) drawReportNotes();
       }).catch(() => {});
     }
     if (hasMonth && S.monthStale) {
@@ -1219,7 +1249,7 @@
         if (S.ym !== ym) return;
         const same = sameMonth(S.month, d);
         S.month = d; S.monthStale = false;
-        if (same || location.hash !== '#analysis') return;   // 沒有變動就不重畫
+        if (same || pageHash() !== '#analysis') return;   // 沒有變動就不重畫
         // 有變動：只更新數字和圖表，直接顯示最後的樣子，不重跑動畫
         const n = heroNumbers(S.who);
         const big = document.getElementById('heroBig');
@@ -1242,14 +1272,14 @@
     if (!cached) {
       if (app.querySelector('.hero') && !app.classList.contains('skel')) app.classList.add('loading'); else showSkeleton('analysis');
       try { S.yearCache[y] = await api('year', { y: y }); } catch (e) { app.classList.remove('loading'); return toast(e.message); }
-      if (!S.anaYear || S.anaY !== y || location.hash !== '#analysis') return;
+      if (!S.anaYear || S.anaY !== y || pageHash() !== '#analysis') return;
       return drawAnalysis();
     }
     drawAnalysis();
     api('year', { y: y }).then(d => {
       const same = JSON.stringify(d) === JSON.stringify(S.yearCache[y]);
       S.yearCache[y] = d;
-      if (same || !S.anaYear || S.anaY !== y || location.hash !== '#analysis') return;
+      if (same || !S.anaYear || S.anaY !== y || pageHash() !== '#analysis') return;
       const yy = SC.scrollTop; drawAnalysis(true); scrollToY(yy);
     }).catch(() => {});
   }
@@ -1466,173 +1496,199 @@
   /* ==========================================================
    * 存款頁
    * ========================================================== */
-  /**
-   * 「本月存進去」：每個人用 LINE 打「存 寶寶基金 5000」轉存了多少、佔自己收入幾 %
-   * 手動更新餘額不算在內，因為分不出是轉存還是利息。
-   * @param {Array} list 後端 depositSummary_ 的結果 [{ name, amt, income, pct }]；還沒記收入時 pct 是 null
-   */
-  function depositCard(list) {
-    if (!list) return '';   // 手機裡的舊快取還沒有這個欄位，等背景更新完再顯示
-    let h = '<div class="card"><div class="sec">本月存進去</div>';
-    if (!list.length) return h + '<div class="muted" style="line-height:1.8">還沒有存入紀錄。轉帳到存款後，在 LINE 打「存 寶寶基金 5000」就會記在這裡。</div></div>';
-    list.forEach(x => {
-      const sub = x.pct == null ? '這個月還沒記收入，記了就會算佔幾 %' : '收入 ' + money(x.income) + ' 的 ' + x.pct + '%';
-      h += '<div class="bg-row"><div class="bg-top"><span>' + esc(x.name) + '</span><b class="num">' + money(x.amt) + '</b></div>' +
-        (x.pct == null ? '' : '<div class="bg-bar"><i style="width:' + Math.min(x.pct, 100) + '%"></i></div>') +
-        '<div class="bg-sub muted">' + sub + '</div></div>';
-    });
-    return h + '</div>';
+  /** 存款頁的提示：每個人這個月存了收入的幾 %（list 是後端 depositSummary_ 的結果，還沒記收入時 pct 是 null） */
+  function depositNotes(list) {
+    return (list || []).map(x => x.name + '本月存入 ' + money(x.amt) + (x.pct == null ? '，這個月還沒記收入' : '，是收入的 ' + x.pct + '%'));
   }
 
-  async function renderSavings(data) {
+  /** data：後端 apiSavings_ 的結果，沒有就去抓；quiet：背景更新，圖表直接畫成最後的樣子 */
+  async function renderSavings(data, quiet) {
     if (!data) {
       showSkeleton('savings');
       try { data = await api('savings'); S.savingsFresh = true; } catch (e) { return showState(e.message); }
     }
     const d = S.savings = data;
-    const m = d.runway;
-    const diff = d.prevTotal != null ? d.total - d.prevTotal : null;
+    const entries = d.entries || [];   // 手機裡的舊快取沒有這個欄位，等背景更新
+    const saved = (d.deposits || []).reduce((s, x) => s + x.amt, 0);
 
-    // ① 上方摘要：儲蓄合計＋可以撐幾個月
-    let html = '<div class="hero sv-hero"><div class="sv-top"><div><div class="label">儲蓄合計</div>' +
-      '<div class="big num" id="svTotal">0</div></div>' +
-      '<div class="sv-run"><div class="label">可以撐</div><div class="num"><b>' + (m == null ? '—' : m) + '</b> 個月</div>' +
-      '<span class="lv">' + esc(d.level) + '</span></div></div>' +
-      '<div class="foot" style="font-size:13px"><span>' + (diff == null ? '還沒有上個月的資料' : '比上月 ' + (diff >= 0 ? '+' : '−') + money(Math.abs(diff))) + '</span>' +
-      '<span>還在繳的分期 ' + money(d.instRemain) + '</span></div></div>';
+    // ① 上方卡片：跟分析頁同一種排法（標題、大數字、下面一排小數字）
+    let html = '<div class="hero"><div class="row"><div class="label">儲蓄合計</div></div>' +
+      '<div class="big num" id="svTotal">' + money(S.svShownTotal || 0) + '</div>' +
+      '<div class="foot"><span>本月存入 <b class="num">' + money(saved) + '</b></span>' +
+      '<span>可以撐 <b class="num">' + (d.runway == null ? '—' : d.runway) + '</b> 個月</span></div></div>';
+    html += '<button class="btn dark sv-add" id="svAdd">記一筆存入</button>';
 
-    html += depositCard(d.deposits);
+    // ② 圖表卡片：左右滑，第一頁各帳戶佔比，第二頁近 12 個月的合計
+    const accts = d.accounts.map(a => ({ name: a.name, amt: a.balance || 0, rows: entries.filter(e => e.account === a.name) }))
+      .sort((a, b) => b.amt - a.amt);
+    const color = i => PIE_COLORS[i % PIE_COLORS.length];
+    const pct = a => (d.total ? Math.round(a.amt / d.total * 100) : 0);
+    const R = 70, C = 2 * Math.PI * R;
+    let offset = 0;
+    const arcs = accts.filter(a => a.amt > 0).map((a, i) => {
+      const len = a.amt / d.total * C;
+      const seg = '<circle class="arc" r="' + R + '" cx="100" cy="100" fill="none" stroke="' + color(i) + '" stroke-width="30" data-len="' + Math.max(len - 1.5, 0.5) +
+        '" stroke-dasharray="0 ' + C + '" stroke-dashoffset="' + (-offset) + '" transform="rotate(-90 100 100)"/>';
+      offset += len;
+      return seg;
+    }).join('');
+    const pie = '<svg class="donut" width="210" height="210" viewBox="0 0 200 200"><circle r="' + R + '" cx="100" cy="100" fill="none" stroke="#efefef" stroke-width="30"/>' + arcs +
+      '<text x="100" y="90" text-anchor="middle" font-size="12" fill="#6b6b6b">總存款</text>' +
+      '<text x="100" y="116" text-anchor="middle" font-size="22" font-weight="700" fill="' + (d.total ? '#141414' : '#b5b5b5') + '">' + money(d.total) + '</text></svg>' +
+      '<div class="pie-legend">' + (d.total ? accts.slice(0, 4).map((a, i) => '<span><i style="background:' + color(i) + '"></i>' + esc(acctName(a.name)) + ' ' + pct(a) + '%</span>').join('') : '<span>還沒有存款紀錄</span>') + '</div>';
+    if (S.svPage == null) S.svPage = 0;
+    html += '<div class="card car"><div class="car-track" id="svTrack"><div class="car-page">' + pie + '</div><div class="car-page">' + savBars(d.history || []) + '</div></div>' +
+      '<div class="dots" id="svDots">' + [0, 1].map(i => '<i class="' + (i === S.svPage ? 'on' : '') + '"></i>').join('') + '</div></div>';
 
-    // ② 存錢目標：一張一個目標，跟分析的圖表一樣左右滑
-    const R = 46, C = 2 * Math.PI * R;
-    html += '<div class="card car sv-goals"><div class="row sv-cap"><div class="sec" style="margin:0">存錢目標</div><span class="muted" style="font-size:12px">' +
-      (d.goals.length > 1 ? '左右滑・點卡片更新已存' : '點卡片更新已存') + '</span></div>';
-    if (!d.goals.length) {
-      html += '<button class="sv-empty" id="svNew"><b>＋</b><span>新增第一個存錢目標</span><small class="muted">例如 寶寶基金 100000、緊急備用金 6 個月</small></button></div>';
-    } else {
-      if (S.goalPage == null || S.goalPage >= d.goals.length) S.goalPage = 0;
-      html += '<div class="car-track" id="goalTrack">' + d.goals.map((g, i) => {
-        const p = g.target > 0 ? Math.min(g.got / g.target, 1) : 0;
-        const done = g.target > 0 && g.got >= g.target;
-        const sub = done ? '已存滿' : '還差 ' + money(Math.max(g.target - g.got, 0));
-        return '<div class="car-page"><button class="sv-goal" data-goal="' + i + '">' +
-          '<svg class="ring" width="128" height="128" viewBox="0 0 120 120"><circle r="' + R + '" cx="60" cy="60" fill="none" stroke="#efefef" stroke-width="12"/>' +
-          '<circle class="ring-arc" r="' + R + '" cx="60" cy="60" fill="none" stroke="' + (done ? 'var(--ink)' : 'var(--accent)') + '" stroke-width="12" stroke-linecap="round"' +
-          ' data-len="' + (p * C) + '" stroke-dasharray="0 ' + C + '" transform="rotate(-90 60 60)"/>' +
-          '<text class="ring-pct" x="60" y="67" text-anchor="middle" font-size="22" font-weight="700" fill="#141414" data-p="' + Math.round(p * 100) + '">0%</text></svg>' +
-          '<div class="sv-name">' + esc(g.name) + (done ? ' ✓' : '') + '</div>' +
-          '<div class="num sv-amt">' + money(g.got) + ' / ' + money(g.target) + '</div>' +
-          '<div class="muted sv-sub">' + sub + (g.months ? '・' + g.months + ' 個月支出' : '') + (g.account ? '<br>看帳戶「' + esc(acctName(g.account)) + '」' : '') + '</div></button></div>';
-      }).join('') + '</div>' +
-        (d.goals.length > 1 ? '<div class="dots">' + d.goals.map((g, i) => '<i class="' + (i === S.goalPage ? 'on' : '') + '"></i>').join('') + '</div>' : '') + '</div>';
+    // ③ 存錢目標：跟分析頁的預算卡片同一種進度條，點一列可以修改
+    html += '<div class="card bg-card"><div class="row"><div class="sec" style="margin:0">存錢目標</div>' +
+      (d.goals.length < d.maxGoals ? '<button class="link" id="addgoal">新增 ›</button>' : '') + '</div>';
+    if (!d.goals.length) html += '<div class="muted" style="padding:10px 0">例如 寶寶基金 100000、緊急備用金 6 個月</div>';
+    html += d.goals.map((g, i) => {
+      const p = g.target > 0 ? Math.round(g.got / g.target * 100) : 0;
+      const done = g.target > 0 && g.got >= g.target;
+      return '<button class="bg-row sv-goal" data-goal="' + i + '"><div class="bg-top"><span>' + esc(g.name) + '</span><span class="muted">' +
+        (done ? '已存滿' : '還差 ' + money(Math.max(g.target - g.got, 0))) + '</span></div>' +
+        '<div class="bg-bar"><i data-w="' + Math.min(p, 100) + '%"></i></div>' +
+        '<div class="bg-sub muted">' + money(g.got) + ' / ' + money(g.target) + '・' + p + '%' + (g.months ? '・' + g.months + ' 個月支出' : '') + '</div></button>';
+    }).join('') + '</div>';
+
+    // ④ 各帳戶：跟分析頁的分類列表一樣，點開看這個月的每一筆存入；自己記的點一下可以刪
+    if (accts.length) {
+      html += '<div class="card cgl">' + accts.map((a, i) =>
+        '<div class="cg"><button class="cg-h' + (S.svOpen === a.name ? ' open' : '') + '" data-acct="' + esc(a.name) + '"><i class="dot" style="background:' + color(i) + '"></i>' +
+        '<span class="cg-n">' + esc(acctName(a.name)) + ' <small>本月 ' + a.rows.length + ' 筆</small></span><span class="pct">' + pct(a) + '%</span>' +
+        '<b class="num">' + money(a.amt) + '</b><i class="chev-d"></i></button>' +
+        '<div class="acc' + (S.svOpen === a.name ? ' open' : '') + '"><div>' + (a.rows.length ? a.rows.map(e =>
+          '<button class="cg-r" data-entry="' + e.row + '"><span class="muted">' + dayLabel(e.date) + '</span>' +
+          '<span class="cg-i">' + esc(e.by) + '存入</span><span class="num">+' + money(e.amount) + '</span></button>').join('')
+          : '<div class="muted sv-none">這個月還沒有存入</div>') + '</div></div></div>').join('') + '</div>';
     }
 
-    // 各目標自己填的已存金額加起來，比儲蓄合計還多時提醒（通常是帳戶餘額忘了更新）
-    const savedSum = d.goals.reduce((s, g) => s + (g.saved || 0), 0);
-    if (savedSum > d.total) html += '<div class="muted" style="text-align:center;font-size:12px;margin:0 0 12px">各目標已存共 ' + money(savedSum) + '，比儲蓄合計多，記得更新帳戶餘額</div>';
-
-    // ③ 近 6 個月存款走勢
-    const hist = (d.history || []).filter(h => h.total != null);
-    html += '<div class="card sv-trend"><div class="row"><div class="sec" style="margin:0">存錢走勢圖</div><span class="muted" style="font-size:12px;margin-left:6px;margin-right:auto">近 12 個月</span>' +
-      (hist.length > 1 ? '<span class="num sv-delta">' + (hist[hist.length - 1].total - hist[0].total >= 0 ? '+' : '−') + money(Math.abs(hist[hist.length - 1].total - hist[0].total)) + '</span>' : '') + '</div>' +
-      (hist.length > 1 ? trendSvg(d.history) : '<div class="muted" style="text-align:center;padding:26px 0">每個月更新一次餘額，這裡就會畫出一整年的走勢</div>') + '</div>';
-
-    html += '<div class="btns"><button class="btn dark" id="upd">更新餘額</button>' +
-      '<button class="btn" id="addgoal"' + (d.goals.length >= d.maxGoals ? ' disabled style="opacity:.4"' : '') + '>新增目標</button></div>' +
-      '<div class="muted" style="text-align:center;font-size:12px">' + (d.hasData ? d.updated.slice(5).replace('-', '/') + ' 更新・' : '') + '每月 ' + d.remindDay + ' 號提醒' + esc(d.updater) + '更新</div>';
+    // ⑤ 摘要：跟分析頁最下面一樣用小字
+    const notes = depositNotes(d.deposits);
+    if (d.instRemain > 0) notes.push('還在繳的分期 ' + money(d.instRemain));
+    notes.push('領錢出來或有利息時，在 LINE 打「更新存款」改成最新餘額');
+    html += '<div class="card">' + notes.map(t => '<div class="muted" style="padding:3px 0">' + esc(t) + '</div>').join('') + '</div>';
 
     mount(html);
-    document.getElementById('upd').onclick = savUpdateSheet;
-    const ag = document.getElementById('addgoal');
-    ag.onclick = () => { if (!ag.disabled) goalSheet(null); };
-    const nw = document.getElementById('svNew');
-    if (nw) nw.onclick = () => goalSheet(null);
-    app.querySelectorAll('[data-goal]').forEach(b => b.onclick = () => goalSheet(d.goals[Number(b.dataset.goal)], Number(b.dataset.goal)));
-
-    // 動畫：合計數字滾動、圓環長出來、折線從左畫到右（同一頁再次畫時只對現在這張跑）
-    const totalEl = document.getElementById('svTotal');
-    const from = S.svShownTotal != null ? S.svShownTotal : 0;
+    const from = S.svShownTotal || 0;
     S.svShownTotal = d.total;
-    const ringIn = (page, instant) => {
-      if (!page) return;
-      const arc = page.querySelector('.ring-arc'), pct = page.querySelector('.ring-pct');
-      if (!arc || arc.dataset.done) return;
-      arc.dataset.done = 1;
-      if (instant || !ANIM_ON) { arc.style.transition = 'none'; arc.setAttribute('stroke-dasharray', arc.dataset.len + ' ' + C); pct.textContent = pct.dataset.p + '%'; return; }
-      arc.setAttribute('stroke-dasharray', arc.dataset.len + ' ' + C);
-      countUp(pct, 0, Number(pct.dataset.p), 800, v => v + '%');
+
+    document.getElementById('svAdd').onclick = depositSheet;
+    const ag = document.getElementById('addgoal');
+    if (ag) ag.onclick = () => goalSheet(null);
+    app.querySelectorAll('[data-goal]').forEach(b => b.onclick = () => goalSheet(d.goals[Number(b.dataset.goal)], Number(b.dataset.goal)));
+    app.querySelectorAll('[data-acct]').forEach(b => b.onclick = () => {
+      const open = b.classList.toggle('open');
+      b.nextElementSibling.classList.toggle('open', open);
+      if (open) S.svOpen = b.dataset.acct; else if (S.svOpen === b.dataset.acct) S.svOpen = null;   // 存完或刪完重畫時保持展開
+    });
+    app.querySelectorAll('[data-entry]').forEach(b => b.onclick = () => entrySheet(entries.find(e => e.row === Number(b.dataset.entry))));
+
+    // 圖表左右滑：停下來時更新小圓點
+    const track = document.getElementById('svTrack'), dots = document.querySelectorAll('#svDots i');
+    track.scrollLeft = S.svPage * track.clientWidth;
+    let t = null;
+    track.addEventListener('scroll', () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        S.svPage = Math.round(track.scrollLeft / track.clientWidth);
+        dots.forEach((x, i) => x.classList.toggle('on', i === S.svPage));
+      }, 60);
+    }, { passive: true });
+    dots.forEach((x, i) => x.onclick = () => track.scrollTo({ left: i * track.clientWidth, behavior: 'smooth' }));
+
+    const grow = () => {
+      app.querySelectorAll('.arc').forEach(a => a.setAttribute('stroke-dasharray', a.dataset.len + ' ' + C));
+      app.querySelectorAll('.dbar').forEach(b => b.classList.add('grow'));
+      app.querySelectorAll('.bg-bar i').forEach(x => { x.style.width = x.dataset.w; });
     };
-    const track = document.getElementById('goalTrack');
-    const pages = track ? track.querySelectorAll('.car-page') : [];
-    if (track) track.scrollLeft = S.goalPage * track.clientWidth;
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (ANIM_ON) countUp(totalEl, from, d.total, 800); else totalEl.textContent = money(d.total);
-      ringIn(pages[S.goalPage]);
-      const line = app.querySelector('.tr-line');
-      if (line) line.classList.add('draw');
-      app.querySelectorAll('.tr-area, .tr-dot').forEach(x => x.classList.add('show'));
-    }));
-
-    // 目標卡左右滑：停下來時更新小圓點，滑到的那張才跑圓環動畫
-    if (track) {
-      const dots = app.querySelectorAll('.sv-goals .dots i');
-      let t = null;
-      track.addEventListener('scroll', () => {
-        clearTimeout(t);
-        t = setTimeout(() => {
-          S.goalPage = Math.round(track.scrollLeft / track.clientWidth);
-          dots.forEach((x, i) => x.classList.toggle('on', i === S.goalPage));
-          ringIn(pages[S.goalPage]);
-        }, 60);
-      }, { passive: true });
-      dots.forEach((x, i) => x.onclick = () => track.scrollTo({ left: i * track.clientWidth, behavior: 'smooth' }));
+    if (quiet || !ANIM_ON) {
+      app.classList.add('no-anim');
+      grow();
+      document.getElementById('svTotal').textContent = money(d.total);
+      requestAnimationFrame(() => app.classList.remove('no-anim'));
+      return;
     }
+    // 動畫：下一幀才長出來，CSS 的 transition 會補動畫（跟分析頁一樣）
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      countUp(document.getElementById('svTotal'), from, d.total, 800);
+      grow();
+    }));
   }
 
-  /** 存款走勢折線圖：沒資料的月份不畫點，線從第一個有資料的月份開始 */
-  function trendSvg(history) {
-    const W = 300, H = 120, padX = 14, top = 14;
-    const vals = history.map(h => h.total).filter(v => v != null);
-    let lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
-    if (hi === lo) { hi += 1; lo -= 1; }
-    const span = hi - lo;
-    lo -= span * 0.15;   // 上下留一點空間，線不要貼邊
-    const x = i => padX + i * (W - padX * 2) / (history.length - 1);
-    const y = v => top + (H - top) * (1 - (v - lo) / (hi + span * 0.1 - lo));
-    const pts = history.map((h, i) => h.total == null ? null : [x(i), y(h.total)]).filter(Boolean);
-    const path = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
-    const area = path + ' L' + pts[pts.length - 1][0].toFixed(1) + ' ' + H + ' L' + pts[0][0].toFixed(1) + ' ' + H + ' Z';
-    // 12 個月擠不下全部的字，隔一個月標一次，最後一個月一定標
-    const labels = history.map((h, i) => (history.length > 7 && (history.length - 1 - i) % 2) ? '' :
-      '<text x="' + x(i) + '" y="' + (H + 16) + '" text-anchor="middle" font-size="10" fill="#8a8a8a">' + Number(h.ym.slice(5)) + '月</text>').join('');
-    const dots = pts.map((p, i) => '<circle class="tr-dot" cx="' + p[0] + '" cy="' + p[1] + '" r="' + (i === pts.length - 1 ? 4.5 : 3) + '" fill="' + (i === pts.length - 1 ? 'var(--ink)' : '#fff') + '" stroke="var(--ink)" stroke-width="1.5" style="transition-delay:' + (200 + i * 90) + 'ms"/>').join('');
-    return '<svg class="trend" viewBox="0 0 ' + W + ' ' + (H + 22) + '">' +
-      '<line x1="0" y1="' + H + '" x2="' + W + '" y2="' + H + '" stroke="#e6e6e6"/>' +
-      '<path class="tr-area" d="' + area + '" fill="var(--accent)"/>' +
-      '<path class="tr-line" d="' + path + '" fill="none" stroke="var(--ink)" stroke-width="2" pathLength="1"/>' + dots + labels + '</svg>';
+  /** 近 12 個月每月底的存款合計長條圖，樣式同分析頁的每月長條圖；這個月用深色 */
+  function savBars(history) {
+    const vals = history.map(h => h.total || 0);
+    const max = Math.max.apply(null, vals.concat(1));
+    const W = 300, H = 150, bw = W / (history.length || 1);
+    const bars = history.map((h, i) => {
+      const v = vals[i], ht = v / max * (H - 18);
+      return '<rect class="dbar" x="' + (i * bw + bw * 0.2) + '" y="' + (H - ht) + '" width="' + (bw * 0.6) + '" height="' + Math.max(ht, v ? 2 : 0) +
+        '" rx="4" fill="' + (h.ym === thisMonth() ? 'var(--ink)' : 'var(--accent)') + '" style="transition-delay:' + (i * 30) + 'ms"/>';
+    }).join('');
+    const ticks = history.map((h, i) => '<text x="' + ((i + 0.5) * bw) + '" y="' + (H + 14) + '" text-anchor="middle" font-size="9" fill="#8a8a8a">' + Number(h.ym.slice(5)) + '月</text>').join('');
+    const had = history.filter(h => h.total != null);
+    const diff = had.length > 1 ? had[had.length - 1].total - had[0].total : null;
+    return '<div class="bar-cap"><span class="muted">每月存款合計</span><span class="muted">' +
+      (diff == null ? '下個月起可以比較' : '一年來 ' + (diff >= 0 ? '+' : '−') + money(Math.abs(diff))) + '</span></div>' +
+      '<svg class="bars" viewBox="0 0 ' + W + ' ' + (H + 18) + '" preserveAspectRatio="none">' +
+      '<line x1="0" y1="' + H + '" x2="' + W + '" y2="' + H + '" stroke="#e6e6e6"/>' + bars + ticks + '</svg>';
   }
 
-  /** 更新餘額：每個儲蓄帳戶一個輸入框，空白的不動 */
-  function savUpdateSheet() {
-    const d = S.savings;
-    if (!d.accounts.length) return toast('請先在帳戶表新增類型是「儲蓄」的帳戶');
-    const sh = openSheet('<h3>更新存款餘額</h3><p class="muted">沒變的帳戶留空白就好。</p>' +
-      d.accounts.map((a, i) => '<div class="group">' + esc(acctName(a.name)) + (a.balance != null ? '（上次 ' + money(a.balance) + '）' : '') + '</div>' +
-        '<input data-acc="' + i + '" inputmode="numeric" pattern="[0-9]*" placeholder="新的餘額">').join('') +
-      '<button class="btn dark" id="ok">儲存</button>');
-    sh.querySelector('input').focus();
-    sh.querySelector('#ok').onclick = async () => {
-      const balances = {};
-      sh.querySelectorAll('[data-acc]').forEach(inp => { balances[d.accounts[Number(inp.dataset.acc)].name] = inp.value; });
+  /** 存入或刪除後：存款重畫，明細和分析的「可動用」下次打開時重抓 */
+  async function savRun(name, params, msg) {
+    try {
+      const r = await api(name, params);
+      S.monthStale = S.reportStale = true;
+      S.yearCache = {};
+      renderSavings(r);
+      toast(msg);
+      return true;
+    } catch (e) { toast(e.message); return false; }
+  }
+
+  /** 記一筆存入：選帳戶、填金額；跟在 LINE 打「存 寶寶基金 5000」一樣 */
+  function depositSheet() {
+    const list = S.savings.accounts.map(a => a.name);
+    if (!list.length) return toast('請先在帳戶表新增類型是「儲蓄」的帳戶');
+    let pick = list.indexOf(S.svOpen) >= 0 ? S.svOpen : list.length === 1 ? list[0] : '';
+    const sh = openSheet('<h3>記一筆存入</h3><p class="muted">這是轉存，不算支出，會從可動用裡扣掉。</p>' +
+      '<div class="opts">' + list.map(n => '<button class="opt' + (n === pick ? ' on' : '') + '" data-v="' + esc(n) + '">' + esc(acctName(n)) + '</button>').join('') + '</div>' +
+      '<input id="amt2" inputmode="numeric" pattern="[0-9]*" placeholder="存入的金額，例如 5000">' +
+      '<button class="btn dark" id="ok">存入</button>');
+    sh.querySelectorAll('.opt').forEach(b => b.onclick = () => {
+      pick = b.dataset.v;
+      sh.querySelectorAll('.opt').forEach(x => x.classList.toggle('on', x === b));
+    });
+    const ok = sh.querySelector('#ok');
+    ok.onclick = async () => {
+      const amount = sh.querySelector('#amt2').value.replace(/[,，\s]/g, '');
+      if (!pick) return toast('請選要存到哪個帳戶');
+      if (!/^\d+$/.test(amount) || !Number(amount)) return toast('請輸入金額');
+      ok.disabled = true;   // 避免連按兩下存成兩筆
+      if (await savRun('savdeposit', { account: pick, amount: amount }, '已存入 ' + money(Number(amount)))) sh.close();
+      else ok.disabled = false;
+    };
+  }
+
+  /** 看一筆存入；自己記的可以刪除 */
+  function entrySheet(e) {
+    if (!e) return;
+    const sh = openSheet('<h3>' + esc(acctName(e.account)) + ' +' + money(e.amount) + '</h3><p class="muted">' + dayLabel(e.date) + '，' + esc(e.by) + '存入</p>' +
+      (e.mine ? '<button class="btn danger" id="del">刪除這筆存入</button>' : '<p class="muted">這筆是' + esc(e.by) + '記的，要由本人刪除。</p>'));
+    const del = sh.querySelector('#del');
+    if (del) del.onclick = async () => {
+      del.disabled = true;
       sh.close();
-      try { const r = await api('savupdate', { balances: balances }); S.reportStale = true; toast('存款已更新'); renderSavings(r); }
-      catch (e) { toast(e.message); }
+      savRun('savdelete', { row: e.row, amount: e.amount, balance: e.balance }, '已刪除這筆存入');
     };
   }
 
   /**
    * 新增或修改目標；g 為 null 表示新增
-   * 對應帳戶（g.account）：選了就看那個帳戶的餘額，在這裡改數字會一起更新帳戶
+   * 對應帳戶（g.account）：選了就看那個帳戶的餘額，下面的已存金額藏起來，要存錢請用「記一筆存入」
    * 已存金額（g.saved）：沒有對應帳戶時，有填就用這個數字；留空白＝用剩下的存款依順序分配
    */
   function goalSheet(g, idx) {
@@ -1645,8 +1701,8 @@
       '<div class="group">對應帳戶（這個目標的錢放在哪裡）</div>' +
       '<select id="gacct"><option value="">不指定</option>' + d.accounts.map(a =>
         '<option value="' + esc(a.name) + '"' + (g && g.account === a.name ? ' selected' : '') + '>' + esc(acctName(a.name)) + '</option>').join('') + '</select>' +
-      '<div class="group" id="gsavedLabel"></div>' +
-      '<input id="gsaved" inputmode="numeric" pattern="[0-9]*" placeholder="目前存了多少，例如 25000" value="' + (g && g.saved != null ? g.saved : '') + '">' +
+      '<div id="gsavedBox"><div class="group">已存金額（留空白就依順序自動分配）</div>' +
+      '<input id="gsaved" inputmode="numeric" pattern="[0-9]*" placeholder="目前存了多少，例如 25000" value="' + (g && !g.account && g.saved != null ? g.saved : '') + '"></div>' +
       '<button class="btn dark" id="ok">儲存</button>';
     if (g) {
       inner += '<div class="btns" style="margin-top:10px">' +
@@ -1661,24 +1717,20 @@
       sh.querySelectorAll('#gtype button').forEach(x => x.classList.toggle('on', x === b));
       sh.querySelector('#gval').placeholder = type === 'mon' ? '月數，例如 6' : '金額，例如 100000';
     });
-    // 換對應帳戶時，下面的金額跟著換成那個帳戶的餘額
-    const acct = sh.querySelector('#gacct'), savedInp = sh.querySelector('#gsaved');
-    const savedLabel = () => { sh.querySelector('#gsavedLabel').textContent = acct.value ? '已存金額（就是這個帳戶的餘額）' : '已存金額（留空白就依順序自動分配）'; };
-    acct.onchange = () => {
-      const a = d.accounts.find(x => x.name === acct.value);
-      savedInp.value = a && a.balance != null ? a.balance : '';
-      savedLabel();
-    };
-    savedLabel();
+    // 有對應帳戶就看帳戶餘額，不用另外填
+    const acct = sh.querySelector('#gacct'), savedInp = sh.querySelector('#gsaved'), savedBox = sh.querySelector('#gsavedBox');
+    acct.onchange = () => { savedBox.hidden = !!acct.value; };
+    acct.onchange();
     const run = async (name, params, msg) => {
       sh.close();
       try { renderSavings(await api(name, params)); toast(msg); } catch (e) { toast(e.message); }
     };
     sh.querySelector('#ok').onclick = () => {
       const v = sh.querySelector('#gval').value;
-      run('goalsave', { row: g ? g.row : '', name: sh.querySelector('#gname').value,
-        amount: type === 'amt' ? v : '', months: type === 'mon' ? v : '',
-        saved: savedInp.value, account: acct.value }, '目標已儲存');
+      const data = { row: g ? g.row : '', name: sh.querySelector('#gname').value,
+        amount: type === 'amt' ? v : '', months: type === 'mon' ? v : '', account: acct.value };
+      if (!acct.value) data.saved = savedInp.value;   // 不傳 saved，後端就不會動到帳戶餘額
+      run('goalsave', data, '目標已儲存');
     };
     if (g) {
       const up = sh.querySelector('#up'), down = sh.querySelector('#down');
@@ -1767,7 +1819,7 @@
       if (r.accent) { document.documentElement.style.setProperty('--accent', r.accent); S.me.accent = r.accent; }
       S.mine = r;
       toast(msg);
-      if (!stay && location.hash === '#me') { const y = SC.scrollTop; renderMe(r); scrollToY(y); }
+      if (!stay && pageHash() === '#me') { const y = SC.scrollTop; renderMe(r); scrollToY(y); }
       return true;
     } catch (e) { toast(e.message); return false; }
   }
@@ -2154,7 +2206,7 @@
           if (r.undo.tx) { S.monthStale = S.reportStale = true; delete S.monthCache[thisMonth()]; }   // 自動記了一筆支出，明細要重抓
           go('me/bills');
           toast(b.name + ' 這期繳好了', { label: '復原', run: async () => {
-            try { S.bills = await api('billundo', r.undo); S.monthStale = true; if (location.hash === '#me/bills') renderBills(); toast('已復原'); } catch (e) { toast(e.message); }
+            try { S.bills = await api('billundo', r.undo); S.monthStale = true; if (pageHash() === '#me/bills') renderBills(); toast('已復原'); } catch (e) { toast(e.message); }
           } });
         } catch (e) { pd.disabled = false; pd.classList.remove('busy'); toast(e.message); }
       };
@@ -2215,7 +2267,7 @@
         .catch(async e => {
           toast(e.message);
           try { S.recon = await api('recon'); } catch (x) { /* 讀不到就維持原狀 */ }
-          if (location.hash === '#me/recon') { S.nextAnim = null; renderRecon(); }
+          if (pageHash() === '#me/recon') { S.nextAnim = null; renderRecon(); }
         });
     };
     const find = inv => R.list.find(x => x.inv === inv);
@@ -2406,13 +2458,14 @@
       return ['detail', 'analysis', 'savings', 'me'].indexOf(p) >= 0 ? p : null;
     };
     const p = startPage();
-    if (p && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#' + p);
+    const h1 = location.hash.slice(1);
+    S.page = isPage(h1) ? h1 : p || 'detail';
 
     // 一打開就先畫出這一頁的骨架，不會出現空白或閃一下別頁
-    showSkeleton(skelKind(location.hash));
+    showSkeleton(skelKind(pageHash()));
     {
       // 骨架期間底部分頁也先亮在正確的那一頁；編輯頁先把分頁列收起來
-      const h0 = location.hash.replace(/^#/, '') || 'detail';
+      const h0 = S.page;
       const sub0 = /^(edit|inc|me)\//.test(h0);
       const tab0 = h0.startsWith('me/') ? 'me' : (sub0 ? 'detail' : h0);
       document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab0));
@@ -2425,20 +2478,16 @@
     const cached = loadCache();
     if (cached) {
       document.documentElement.style.setProperty('--accent', S.me.accent);
-      window.addEventListener('hashchange', route);
+      window.addEventListener('hashchange', onHashChange);
       route();
     }
 
     try {
       await liff.init({ liffId: CFG.LIFF_ID });
-      if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+      if (!liff.isLoggedIn()) { liff.login({ redirectUri: backUrl() }); return; }
       S.ready = true;
       readyDone();
-      // liff.init 可能把網址換掉、hash 不見了，補回要開的頁面
-      if (p && location.hash.replace('#', '') !== p && !location.hash.startsWith('#' + p + '/')) {
-        history.replaceState(null, '', location.pathname + location.search + '#' + p);
-        if (cached) route();
-      }
+      syncUrl();   // 登入資料用完了，現在才把頁面代號寫進網址
       const b = await api('boot', { ym: S.ym });
       S.me = b.me;
       document.documentElement.style.setProperty('--accent', S.me.accent);   // 套用個人主題色
@@ -2449,12 +2498,16 @@
     }
 
     if (!cached) {
-      window.addEventListener('hashchange', route);
+      window.addEventListener('hashchange', onHashChange);
       route();
-    } else if ((location.hash === '' || location.hash === '#detail') && S.month) {
+    } else if ((pageHash() === '#detail') && S.month) {
       const y = SC.scrollTop; drawDetail(); scrollToY(y);
-    } else if (/^#(edit|inc)\//.test(location.hash) && E.orig && location.hash.endsWith(encodeURIComponent(E.orig.id))) {
+    } else if (/^#(edit|inc)\//.test(pageHash()) && E.orig && pageHash().endsWith(encodeURIComponent(E.orig.id))) {
       // 已經用快取畫好編輯頁了，不重畫，避免把正在打的字洗掉
+    } else if (pageHash() === '#savings' || pageHash() === '#me') {
+      // 這兩頁打開時已經在等登入、抓到資料會自己更新，再畫一次只會閃一下
+    } else if (pageHash() === '#analysis' && !S.anaYear && S.month) {
+      const y = SC.scrollTop; drawAnalysis(true); scrollToY(y);   // 只換數字，圖表不重跑動畫
     } else {
       route();   // 停在其他分頁時，讓它用新的登入狀態背景更新
     }
@@ -2469,7 +2522,7 @@
     api('cats').then(d => { S.cats = d; }).catch(() => {});     // 管理分類
     api('accts').then(d => { S.accts = d; }).catch(() => {});   // 管理帳戶
     api('bills').then(d => { S.bills = d; }).catch(() => {});   // 繳費提醒
-    api('budgets').then(d => { S.budgets = d; if (location.hash === '#analysis' && !S.anaYear && S.month) drawAnaBody(true, true); }).catch(() => {});   // 預算
+    api('budgets').then(d => { S.budgets = d; if (pageHash() === '#analysis' && !S.anaYear && S.month) drawAnaBody(true, true); }).catch(() => {});   // 預算
     api('rules').then(d => { S.rules = d; }).catch(() => {});   // 自動分類規則
   }
 
