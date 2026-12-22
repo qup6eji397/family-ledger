@@ -575,3 +575,26 @@ body, button, input, select, textarea {
 .chev-d { margin-right: 3px; }
 .frow { overflow: visible; }
 .acc > div { padding-right: 2px; margin-right: -2px; }
+
+/* ---------- 篩選下拉：人＋我的帳戶 ---------- */
+.pop { max-height: 60vh; overflow-y: auto; }
+.pop-t { font-size: 12px; color: var(--sub); padding: 10px 12px 4px; border-top: 1px solid var(--line); margin-top: 4px; }
+button.notice { display: flex; justify-content: space-between; align-items: center; width: 100%; text-align: left; font-size: 14px; }
+
+/* ---------- 載具對帳 ---------- */
+.rc { transition: opacity .2s, transform .25s var(--ease); }
+.rc.gone { opacity: 0; transform: scale(.97); }
+.rc .tag { font-size: 12px; font-weight: 700; background: var(--accent); padding: 2px 10px; border-radius: 10px; }
+.rc-top { display: flex; justify-content: space-between; align-items: baseline; margin-top: 8px; font-size: 17px; }
+.rc-top .num { font-size: 22px; }
+.rc-items { font-size: 13px; margin-top: 4px; }
+.rc-cand { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; margin-top: 6px; border-radius: 12px; background: #f6f6f4; text-align: left; }
+.rc-cand .li-2 { flex: 1; min-width: 0; }
+.rc-cand .num { font-weight: 700; }
+.rc-yes { font-size: 12px; font-weight: 700; color: #fff; background: var(--ink); padding: 5px 10px; border-radius: 10px; white-space: nowrap; }
+.rc-act { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-top: 12px; }
+.rc-act .btn { padding: 11px 6px; font-size: 14px; background: #efefef; }
+.rc-act .btn.dark { background: var(--ink); }
+.rc .acc .opts { padding-top: 10px; }
+.rc-act2 { display: flex; justify-content: center; gap: 24px; margin-top: 10px; }
+.rc-act2 button { font-size: 13px; color: var(--sub); padding: 4px 6px; }

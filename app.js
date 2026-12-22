@@ -444,6 +444,30 @@
   }
 
   /** 依目前篩選算出結餘卡片要顯示的數字 */
+  /**
+   * 篩選規則（明細、分析、上方數字共用）
+   *   all：全部
+   *   共同：歸屬是共同的
+   *   名字：只看「歸屬」是這個人的（歸屬填了別人，就不會出現在自己這裡）
+   *   acct:帳戶名稱：付款帳戶（收入是入帳帳戶）是這個帳戶的
+   */
+  function passTx(r, who) {
+    if (who === 'all') return true;
+    if (who.indexOf('acct:') === 0) return r.account === who.slice(5);
+    return r.owner === who;
+  }
+  function passInc(i, who) {
+    if (who === 'all') return true;
+    if (who.indexOf('acct:') === 0) return i.account === who.slice(5);
+    return i.owner === who;
+  }
+  /** 下拉選單上顯示的名字 */
+  function whoLabel(f) { return f === 'all' ? '全部' : f.indexOf('acct:') === 0 ? f.slice(5) : f; }
+  /** 帳戶篩選：自己的帳戶＋共同的帳戶 */
+  function myAccounts() {
+    return (S.me.accounts || []).filter(a => a.owner === S.me.name || a.owner === '共同').map(a => 'acct:' + a.name);
+  }
+
   /** 分析頁「按年」時用整年的資料，其他時候用這個月 */
   function anaSrc() {
     return (S.anaYear && location.hash === '#analysis' && S.yearCache[S.anaY]) || S.month;
@@ -451,18 +475,21 @@
 
   function heroNumbers(who) {
     const m = anaSrc();
-    const passTx = r => who === 'all' || (who === '共同' ? r.owner === '共同' : (r.owner === who || r.recorder === who));
-    const expense = m.records.filter(r => r.counted && passTx(r)).reduce((s, r) => s + r.amount, 0);
-    const income = m.incomes.filter(i => who === 'all' || i.owner === who).reduce((s, r) => s + r.amount, 0);
-    let label = who === 'all' ? '本月結餘' : (who === '共同' ? '共同支出' : who + '的結餘');
-    if (m.year) label = who === 'all' ? m.ym + ' 年結餘' : (who === '共同' ? m.ym + ' 年共同支出' : who + ' ' + m.ym + ' 年結餘');
-    const big = who === '共同' ? expense : income - expense;
+    const expense = m.records.filter(r => r.counted && passTx(r, who)).reduce((s, r) => s + r.amount, 0);
+    const income = m.incomes.filter(i => passInc(i, who)).reduce((s, r) => s + r.amount, 0);
+    const acct = who.indexOf('acct:') === 0;
+    const pre = m.year ? m.ym + ' 年' : '';
+    let label = who === 'all' ? (m.year ? pre + '結餘' : '本月結餘') : who === '共同' ? pre + '共同支出'
+      : acct ? whoLabel(who) + (income ? '的結餘' : '的支出') : who + (m.year ? ' ' + pre : '的') + '結餘';
+    // 只有支出的帳戶（信用卡）直接顯示花了多少，比顯示負數好懂
+    const big = who === '共同' || (acct && !income) ? expense : income - expense;
     return { expense: expense, income: income, label: label, big: big };
   }
 
   /** 畫整個明細頁（quiet：背景更新，不跑進場動畫、不重設數字動畫） */
   function drawDetail(quiet) {
     const m = S.month;
+    if (S.who.indexOf('acct:') === 0 && myAccounts().indexOf(S.who) < 0) S.who = 'all';
     const n = heroNumbers(S.who);
     const filters = ['all'].concat(S.me.users, ['共同']);
     const whoName = f => f === 'all' ? '全部' : f;
@@ -471,7 +498,7 @@
     html += heroHtml(n);
 
     if (m.pendingRecon > 0) {
-      html += '<div class="notice"><span>還有 <b>' + m.pendingRecon + '</b> 張發票待對帳</span><span class="muted">在聊天室打「對帳」</span></div>';
+      html += '<button class="notice" id="reconGo"><span>還有 <b>' + m.pendingRecon + '</b> 張發票待對帳</span><span class="muted">開始對帳 ›</span></button>';
     }
     html += '<div id="list"></div>';
     if (quiet) { const keep = S.nextAnim; S.nextAnim = null; mount(html); S.nextAnim = keep; } else mount(html);
@@ -480,6 +507,8 @@
     if (!quiet) afterMonthDraw(n); else S.shown = { who: S.who, big: n.big, income: n.income, expense: n.expense };
 
     bindMonthBar(() => renderDetail());
+    const rg = document.getElementById('reconGo');
+    if (rg) rg.onclick = () => go('me/recon');
     bindSearch();
     S.bindSearch = bindSearch;
 
@@ -509,23 +538,23 @@
   /** 結餘卡片（明細、分析共用）：右上角下拉選單切換 全部／每個人／共同 */
   function heroHtml(n) {
     const filters = ['all'].concat(S.me.users, ['共同']);
-    const whoName = f => f === 'all' ? '全部' : f;
+    const accts = myAccounts();
+    const whoName = whoLabel;
+    const item = f => { const x = heroNumbers(f); return '<button class="pop-i' + (f === S.who ? ' on' : '') + '" data-who="' + esc(f) + '"><span>' + esc(whoName(f)) + '</span><span class="num">' +
+      (x.big < 0 ? '−' : '') + money(Math.abs(x.big)) + '</span></button>'; };
     let html = '';
     html += '<div class="hero"><div class="row"><div class="label" id="heroLabel">' + esc(n.label) + '</div>' +
       '<button class="who-btn" id="whoBtn">' + esc(whoName(S.who)) + '<i class="chev-d sm"></i></button></div>' +
       '<div class="big num" id="heroBig">' + (n.big < 0 ? '−' : '') + money(Math.abs(n.big)) + '</div>' +
       '<div class="foot"><span>收入 <b class="num" id="heroInc">' + money(n.income) + '</b></span><span>支出 <b class="num" id="heroExp">' + money(n.expense) + '</b></span></div>' +
-      '<div class="pop" id="whoPop">' + filters.map(f => {
-        const x = heroNumbers(f);
-        return '<button class="pop-i' + (f === S.who ? ' on' : '') + '" data-who="' + esc(f) + '"><span>' + esc(whoName(f)) + '</span><span class="num">' +
-          (x.big < 0 ? '−' : '') + money(Math.abs(x.big)) + '</span></button>';
-      }).join('') + '</div></div>';
+      '<div class="pop" id="whoPop">' + filters.map(item).join('') +
+      (accts.length ? '<div class="pop-t">我的帳戶</div>' + accts.map(item).join('') : '') + '</div></div>';
     return html;
   }
 
   /** 綁定下拉選單；切換後數字滾動，再呼叫 onChange 更新下面的內容 */
   function bindHero(onChange) {
-    const whoName = f => f === 'all' ? '全部' : f;
+    const whoName = whoLabel;
     const pop = document.getElementById('whoPop');
     document.getElementById('whoBtn').onclick = e => { e.stopPropagation(); pop.classList.toggle('open'); };
     pop.querySelectorAll('[data-who]').forEach(b => b.onclick = e => {
@@ -612,9 +641,9 @@
       html += all.length ? '<div class="day">' + all.map(x => rowHtml(x.r, x.k, true)).join('') + '</div>' : '<div class="state">找不到</div>';
     } else {
       const m = S.month;
-      const pass = r => S.who === 'all' || (S.who === '共同' ? r.owner === '共同' : (r.owner === S.who || r.recorder === S.who));
+      const pass = r => passTx(r, S.who);
       const rows = m.records.filter(r => pass(r) && hit(r)).map(r => ({ r: r, k: 'tx' }))
-        .concat(m.incomes.filter(i => (S.who === 'all' || i.owner === S.who) && hit(i)).map(i => ({ r: i, k: 'inc' })));
+        .concat(m.incomes.filter(i => passInc(i, S.who) && hit(i)).map(i => ({ r: i, k: 'inc' })));
       const days = {};
       rows.forEach(x => { (days[x.r.date] = days[x.r.date] || []).push(x); });
       const dates = Object.keys(days).sort().reverse();
@@ -1187,8 +1216,8 @@
   function anaData() {
     const m = anaSrc(), who = S.who, out = S.anaMode === 'out';
     const list = out
-      ? m.records.filter(r => r.counted && (who === 'all' || (who === '共同' ? r.owner === '共同' : (r.owner === who || r.recorder === who))))
-      : m.incomes.filter(i => who === 'all' || i.owner === who);
+      ? m.records.filter(r => r.counted && passTx(r, who))
+      : m.incomes.filter(i => passInc(i, who));
     const groups = {};
     list.forEach(r => {
       const k = out ? (r.category || '其他') : (r.item || '收入');
@@ -1695,6 +1724,7 @@
     if (p1 === 'field') return renderField(p2);
     if (p1 === 'help') return renderHelp();
     if (p1 === 'bills') return renderBills();
+    if (p1 === 'recon') return renderRecon();
     if (p1 === 'budget') return renderBudget();
     if (p1 === 'rules') return renderRules();
     if (p1 === 'bill') return renderBillEdit(p2);
@@ -2044,6 +2074,56 @@
         try { done(await api('billdel', { id: b.id }), '已刪除'); } catch (e) { toast(e.message); }
       };
     }
+  }
+
+  /* ==========================================================
+   * 載具對帳：月底匯入載具後，把每張發票對到手動記過的那一筆
+   * ========================================================== */
+  async function renderRecon() {
+    if (!S.recon) {
+      showSkeleton('list');
+      try { S.recon = await api('recon'); } catch (e) { return showState(e.message); }
+    }
+    const R = S.recon;
+    const md = d => Number(d.slice(5, 7)) + '/' + Number(d.slice(8, 10));
+    let html = '<div class="hero"><div class="label">待對帳的發票</div><div class="big num">' + R.list.length + ' 張</div>' +
+      '<div class="foot" style="font-size:13px"><span>對上手記的那筆，發票號碼會帶進去</span></div></div>';
+    if (!R.list.length) html += '<div class="card"><div class="muted" style="text-align:center;padding:24px 0;line-height:1.8">發票都對完了<br>下個月匯入載具後再來</div></div>';
+    html += R.list.map(c => {
+      const cands = c.cands.map(t => '<button class="rc-cand" data-link="' + esc(c.inv) + '" data-tx="' + esc(t.id) + '"><span class="li-2"><span>' + esc(t.item) + '</span><small class="muted">' +
+        md(t.date) + '・' + esc(t.account || t.category) + '</small></span><span class="num">' + money(t.amount) + '</span><span class="rc-yes">就是這筆</span></button>').join('');
+      return '<div class="card rc" data-inv="' + esc(c.inv) + '">' +
+        '<div class="row"><span class="muted" style="font-size:13px">' + md(c.date) + (c.owner ? '・' + esc(c.owner) + '的載具' : '') + (c.later ? '・之後再說' : '') + '</span><span class="tag">' + esc(c.guess) + '</span></div>' +
+        '<div class="rc-top"><b>' + esc(c.store || '載具消費') + '</b><b class="num">' + money(c.amount) + '</b></div>' +
+        (c.items.length ? '<div class="muted rc-items">' + c.items.map(esc).join('、') + '</div>' : '') +
+        (cands.length ? '<div class="grp-t" style="margin:10px 0 4px">可能是你記過的</div>' + cands : '<div class="muted" style="font-size:13px;margin-top:8px">沒有找到金額、日期相近的手動紀錄</div>') +
+        '<div class="rc-act"><button class="btn dark" data-add="' + esc(c.inv) + '">記成「' + esc(c.guess) + '」</button>' +
+        '<button class="btn" data-cat="' + esc(c.inv) + '">改分類</button></div>' +
+        '<div class="acc" id="rcCat-' + esc(c.inv) + '"><div>' + optGrid(R.categories, c.guess, 'rcc').replace(/data-rcc="/g, 'data-inv2="' + esc(c.inv) + '" data-rcc="') + '</div></div>' +
+        '<div class="rc-act2"><button data-ex="' + esc(c.inv) + '">' + esc(R.excluded) + '的</button><button data-later="' + esc(c.inv) + '">之後再說</button></div></div>';
+    }).join('');
+    html += subBar('', '');
+    mount(html);
+    document.getElementById('back').onclick = () => go('detail');
+    // 做完一張：那張卡片收起來，再換成新的清單；明細要重抓（金額、發票號碼可能變了）
+    const run = async (inv, body, msg) => {
+      const card = app.querySelector('.rc[data-inv="' + CSS.escape(inv) + '"]');
+      if (card) card.classList.add('gone');
+      try {
+        S.recon = await api('recondo', Object.assign({ inv: inv }, body));
+        S.monthStale = true; delete S.monthCache[S.ym];
+        if (S.month) S.month.pendingRecon = S.recon.list.length;
+        toast(msg);
+        setTimeout(() => { if (location.hash === '#me/recon') { const y = SC.scrollTop; S.nextAnim = null; renderRecon(); scrollToY(y); } }, 260);
+      } catch (e) { if (card) card.classList.remove('gone'); toast(e.message); }
+    };
+    const find = inv => R.list.find(x => x.inv === inv);
+    app.querySelectorAll('[data-link]').forEach(b => b.onclick = () => run(b.dataset.link, { do: 'link', tx: b.dataset.tx }, '已對上，發票號碼帶進那一筆了'));
+    app.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const c = find(b.dataset.add); run(c.inv, { do: 'add', category: c.guess }, '記成' + c.guess); });
+    app.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => document.getElementById('rcCat-' + b.dataset.cat).classList.toggle('open'));
+    app.querySelectorAll('[data-rcc]').forEach(b => b.onclick = () => run(b.dataset.inv2, { do: 'add', category: b.dataset.rcc }, '記成' + b.dataset.rcc));
+    app.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => run(b.dataset.ex, { do: 'ex' }, '標成' + R.excluded + '的，不算進支出'));
+    app.querySelectorAll('[data-later]').forEach(b => b.onclick = () => run(b.dataset.later, { do: 'later' }, '之後再說，排到最後'));
   }
 
   /* ==========================================================
