@@ -55,9 +55,8 @@ main { max-width: 480px; margin: 0 auto; padding: 14px 14px 24px; }
   width: 100%; text-align: left; }
 .rec .cat { font-size: 12px; color: var(--sub); }
 .rec .main { flex: 1; min-width: 0; }   /* 讓長品項可以縮，不會擠到金額 */
-/* 品項太長（例如蝦皮商品名稱）最多顯示兩行，多的用 … */
-.rec .item { font-size: 15px; margin-top: 2px; overflow: hidden; display: -webkit-box;
-  -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; }
+/* 品項太長（例如蝦皮商品名稱）就自動換行，全部的字都顯示，不限制行數、不用 … 截斷 */
+.rec .item { font-size: 15px; margin-top: 2px; line-height: 1.45; overflow-wrap: anywhere; }
 .rec .amt { font-size: 17px; font-weight: 600; flex-shrink: 0; white-space: nowrap; }
 .rec .amt.inc { color: #2e6b3f; }
 .rec .amt.off { color: var(--sub); text-decoration: line-through; font-weight: 400; }
@@ -367,7 +366,8 @@ body.form-mode #scroller { padding-bottom: calc(84px + env(safe-area-inset-botto
 .cg-h .pct { color: var(--sub); font-size: 13px; }
 .cg-h .chev-d { margin-left: 0; }
 .cg-r { display: grid; grid-template-columns: 74px 1fr auto; gap: 8px; width: 100%; padding: 9px 0 9px 20px; text-align: left; font-size: 14px; border-top: 1px dashed #eee; }
-.cg-r .cg-i { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 分析頁點開分類後的品項：太長就換行顯示完整文字；min-width: 0 讓它在格子裡換行，不會擠到右邊金額 */
+.cg-r .cg-i { min-width: 0; line-height: 1.45; overflow-wrap: anywhere; }
 .cg-r:active { background: #fafafa; }
 .cg .acc > div > :last-child { margin-bottom: 8px; }
 
