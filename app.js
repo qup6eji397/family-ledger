@@ -684,6 +684,19 @@
       '<div class="rec' + (canSwipe ? ' can-sw' : '') + '">' + inner + '</div></div>';
   }
 
+  /**
+   * 紀錄的排序：越晚的越上面。
+   * 先比消費日期（新到舊），同一天再比記下的時間（新到舊），
+   * 所以補記舊日期或匯入舊發票時，會排在它自己的日期，不會蓋過今天的消費。
+   * 記下的時間取自紀錄 ID：Apps Script 的 newId_ 產生「T 或 R＋年月日時分秒＋流水號」，
+   * 拿掉開頭字母後，支出和收入可以直接一起比。
+   */
+  function newestFirst(a, b) {
+    if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+    const x = String(a.id || '').slice(1), y = String(b.id || '').slice(1);
+    return x === y ? 0 : x < y ? 1 : -1;
+  }
+
   /** 只重畫列表（篩選、搜尋時用，不動上面的卡片和輸入框） */
   function drawList(fade) {
     const box = document.getElementById('list');
@@ -695,14 +708,15 @@
     if (S.searchAll) {
       // 全部月份的搜尋結果
       const all = S.searchAll.records.map(r => ({ r: r, k: 'tx' })).concat(S.searchAll.incomes.map(r => ({ r: r, k: 'inc' })))
-        .sort((a, b) => (a.r.date < b.r.date ? 1 : -1));
+        .sort((a, b) => newestFirst(a.r, b.r));
       html += '<div class="sec-t">全部月份找到 ' + all.length + ' 筆「' + esc(S.searchAll.q) + '」</div>';
       html += all.length ? '<div class="day">' + all.map(x => rowHtml(x.r, x.k, true)).join('') + '</div>' : '<div class="state">找不到</div>';
     } else {
       const m = S.month;
       const pass = r => passTx(r, S.who);
       const rows = m.records.filter(r => pass(r) && hit(r)).map(r => ({ r: r, k: 'tx' }))
-        .concat(m.incomes.filter(i => passInc(i, S.who) && hit(i)).map(i => ({ r: i, k: 'inc' })));
+        .concat(m.incomes.filter(i => passInc(i, S.who) && hit(i)).map(i => ({ r: i, k: 'inc' })))
+        .sort((a, b) => newestFirst(a.r, b.r));   // 同一天裡最後記的排最上面
       const days = {};
       rows.forEach(x => { (days[x.r.date] = days[x.r.date] || []).push(x); });
       const dates = Object.keys(days).sort().reverse();
@@ -1298,7 +1312,7 @@
       groups[k].rows.push(r);
     });
     const arr = Object.values(groups).sort((a, b) => b.amt - a.amt);
-    arr.forEach(g => g.rows.sort((a, b) => (a.date < b.date ? 1 : -1)));
+    arr.forEach(g => g.rows.sort(newestFirst));
     const total = arr.reduce((s, g) => s + g.amt, 0);
     // 長條圖：按月看是每天，按年看是每個月
     if (m.year) {
