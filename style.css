@@ -452,7 +452,6 @@ input[type="search"]::-webkit-search-results-button { -webkit-appearance: none; 
 .no-anim .arc, .no-anim .dbar, .no-anim .bg-bar i { transition: none !important; }
 
 /* ---------- 存款頁：卡片、圖表、列表都沿用分析頁的樣式，這裡只放不同的地方 ---------- */
-.sv-add { margin-bottom: 12px; }
 .sv-goal { display: block; width: 100%; text-align: left; }   /* 目標是按鈕，排法跟預算的 .bg-row 一樣 */
 .sheet .opts + input { margin-top: 12px; }
 .sv-none { padding: 9px 0 9px 20px; }
