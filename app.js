@@ -151,11 +151,11 @@
    * 只存在這支手機的 LINE 裡，不會上傳到任何地方。
    * ========================================================== */
   const CACHE_KEY = 'family-ledger-cache-v1';
-  const PERSIST_APIS = ['boot', 'month', 'report', 'savings', 'mine', 'savdelete', 'goalsave', 'goalmove', 'goaldel', 'setme', 'savetx', 'saveinc', 'convert', 'delete', 'delinc', 'undo', 'undoinc', 'split', 'toinst'];
+  const PERSIST_APIS = ['boot', 'options', 'month', 'report', 'savings', 'mine', 'savdelete', 'goalsave', 'goalmove', 'goaldel', 'setme', 'savetx', 'saveinc', 'convert', 'delete', 'delinc', 'undo', 'undoinc', 'split', 'toinst'];
   function persist() {
     try {
       localStorage.setItem(CACHE_KEY, JSON.stringify({
-        me: S.me, month: S.month, report: S.report, savings: S.savings, mine: S.mine, at: Date.now()
+        me: S.me, month: S.month, report: S.report, savings: S.savings, mine: S.mine, options: S.options, at: Date.now()
       }));
     } catch (e) { /* 空間不足或不能用就算了 */ }
   }
@@ -169,6 +169,8 @@
       if (c.report && c.report.ym === thisMonth()) S.report = c.report;
       S.savings = c.savings || null;
       S.mine = c.mine || null;
+      // 編輯頁的分類、帳戶選項：先用上次的，登入後 loadOptions() 會重抓，有變動再換上
+      if (c.options && c.options.me === c.me.name) S.options = c.options;
       // 快取一律當作舊資料，畫完後背景更新
       S.monthStale = S.reportStale = true;
       return true;
@@ -468,7 +470,7 @@
       const same = sameMonth(S.month, d);
       S.month = d; S.monthStale = false;
       if (same) return;   // 沒有變動就不重畫
-      if (pageHash() === '#detail') { const y = SC.scrollTop; drawDetail(true); scrollToY(y); }
+      if (pageHash() === '#detail') { const y = SC.scrollTop; drawDetail(true); scrollToY(y); } else syncForm();
     }).catch(() => {});
   }
 
@@ -844,6 +846,7 @@
 
   /** 改完一筆後更新手上的資料；newRec 為 null 表示刪掉，kindNew 不同表示支出↔收入互換 */
   function patchRecord(kindOld, id, newRec, kindNew) {
+    S.patchSeq = (S.patchSeq || 0) + 1;   // 記下「手上的資料改過了」，start() 用來判斷 boot 的回傳是不是改之前的
     S.reportStale = true;
     S.monthStale = true;
     if (!S.month) return;
@@ -864,48 +867,139 @@
    * ========================================================== */
   const E = {};   // 正在編輯的紀錄：{ kind, orig, d(草稿), canEdit, lock }
 
+  /**
+   * 抓編輯頁的選項（分類、帳戶、歸屬）。同時被呼叫多次時共用同一個請求。
+   * 如果編輯頁已經用手機裡的舊選項畫好，抓到新的會直接換上，不影響正在填的內容。
+   */
   async function loadOptions() {
-    // 同時被呼叫多次時共用同一個請求
-    if (!S.optionsP) S.optionsP = api('options').then(d => (S.options = d)).catch(e => { S.optionsP = null; throw e; });
+    if (!S.optionsP) {
+      S.optionsP = api('options').then(d => {
+        const changed = S.options && JSON.stringify(S.options) !== JSON.stringify(d);
+        S.options = d;
+        if (changed && formOpen()) refreshForm();
+        return d;
+      }).catch(e => { S.optionsP = null; throw e; });
+    }
     return S.optionsP;
   }
 
+  /** 抓單筆支出；同一筆正在抓的時候共用同一個請求（start() 會提早先抓） */
+  const txLoading = {};
+  function fetchTx(id) {
+    if (!txLoading[id]) {
+      const clear = () => { delete txLoading[id]; };
+      txLoading[id] = api('tx', { id: id });
+      txLoading[id].then(clear, clear);
+    }
+    return txLoading[id];
+  }
+
+  /** 目前手上的資料裡找這一筆（這個月 → 搜尋結果 → 按年） */
+  function findLocal(kind, id) {
+    const pick = m => m && (kind === 'inc' ? m.incomes : m.records).find(x => x.id === id);
+    return pick(S.month) || pick(S.searchAll) || (S.anaYear && pick(S.yearCache[S.anaY])) || null;
+  }
+
+  /**
+   * 打開編輯頁。
+   * 速度重點：每問一次 Apps Script 都要一兩秒，所以「這筆紀錄」和「選項」同時抓，不要一個等一個；
+   * 手機裡已經有的就直接畫，等 start() 的 boot 回來再用 syncForm() 核對成最新內容。
+   */
+  let openSeq = 0;   // 每次打開編輯頁加 1；等資料時如果又打開一次或離開了，舊的那次就作廢，才不會重畫洗掉輸入
   async function openForm(kind, id) {
-    let r = S.month && (kind === 'inc' ? S.month.incomes : S.month.records).find(x => x.id === id);
-    if (!r && S.searchAll) r = (kind === 'inc' ? S.searchAll.incomes : S.searchAll.records).find(x => x.id === id);
-    if (!r && S.anaYear && S.yearCache[S.anaY]) r = (kind === 'inc' ? S.yearCache[S.anaY].incomes : S.yearCache[S.anaY].records).find(x => x.id === id);
-    if (!r) {
-      showSkeleton('form');
-      if (kind === 'inc') {
+    const seq = ++openSeq, page = S.page;
+    const stale = () => seq !== openSeq || page !== S.page;
+    const options = S.options ? null : loadOptions();
+    if (options) options.catch(() => {});   // 真正的錯誤在下面 await 時處理
+    let r = findLocal(kind, id);
+    if ((!r || !S.options) && !app.classList.contains('skel')) showSkeleton('form');
+    try {
+      if (!r && kind === 'inc') {
         // 收入：從聊天卡片直接打開時，手機上可能還沒有那個月的資料，抓那個月再找
-        try {
-          await READY;
-          const ms = [S.ym, thisMonth(), shiftMonth(thisMonth(), -1)];
-          for (const ym of ms) {
-            const m = S.monthCache[ym] || await api('month', { ym: ym });
-            r = (m.incomes || []).find(x => x.id === id);
-            if (r) break;
-          }
-        } catch (e) { return showState(e.message); }
+        await READY;
+        for (const ym of new Set([S.ym, thisMonth(), shiftMonth(thisMonth(), -1)])) {
+          const m = S.monthCache[ym] || await api('month', { ym: ym });
+          if (stale()) return;
+          r = (m.incomes || []).find(x => x.id === id);
+          if (r) break;
+        }
         if (!r) return showState('找不到這筆收入，可能已經刪除了');
-      } else {
-        try { r = await api('tx', { id: id }); } catch (e) { return showState(e.message); }
+      } else if (!r) {
+        r = await fetchTx(id);
       }
-    }
-    if (!S.options) {
-      if (!S.optionsP) showSkeleton('form');
-      try { await loadOptions(); } catch (e) { return showState(e.message); }
-    }
+      if (options) await options;
+    } catch (e) { if (!stale()) showState(e.message); return; }
+    if (stale()) return;
     E.kind = kind;
     E.orig = r;
+    E.gone = false;
     // 草稿：type 是目前選的屬性（支出 tx／收入 inc），可以切換
-    E.d = { type: kind, amount: r.amount, date: r.date, item: r.item || '', category: r.category || '其他',
-      account: r.account || '', owner: r.owner || S.me.name };
+    E.d = Object.assign({ type: kind }, draftOf(r));
     E.lock = !r.editable ? '這筆是 ' + (r.recorder || '另一半') + ' 記的，只能看不能改'
       : (kind === 'tx' && r.source === '分期' ? '分期款請在聊天室按「修正」改整個分期' : '');
     E.canEdit = !E.lock;
     E.calYm = r.date.slice(0, 7);
     drawForm();
+  }
+
+  /** 紀錄 → 編輯頁草稿要用的欄位 */
+  function draftOf(r) {
+    return { amount: r.amount, date: r.date, item: r.item || '', category: r.category || '其他',
+      account: r.account || '', owner: r.owner || S.me.name };
+  }
+
+  /** 編輯頁現在是不是已經畫好、開著 */
+  function formOpen() {
+    return !!E.orig && /^(edit|inc)\//.test(S.page) && S.page.endsWith('/' + encodeURIComponent(E.orig.id)) && !!app.querySelector('.form');
+  }
+
+  /**
+   * 編輯頁可能是用手機裡的舊資料先畫的，這裡用最新內容核對：
+   *   還沒動過的欄位 → 換成最新的；已經改過的欄位 → 保留使用者打的。
+   * 婷和宇辰可能同時改帳，核對過才不會看到舊金額。儲存時本來就只送有改的欄位，不會蓋掉另一人的修改。
+   */
+  async function syncForm() {
+    if (!formOpen()) return;
+    const old = E.orig, kind = E.kind, patched = S.patchSeq;
+    let r = (kind === 'inc' ? S.month.incomes : S.month.records).find(x => x.id === old.id);
+    if (!r && kind === 'tx') {
+      try { r = await fetchTx(old.id); }
+      catch (e) {
+        if (/找不到/.test(e.message) && formOpen() && E.orig === old) { E.gone = true; updateSaveBtn(); toast('這筆已經被刪除了'); }
+        return;
+      }
+    }
+    const saveBtn = document.getElementById('save');
+    // 等待期間換了一筆、拆過帳、或正在儲存，就不要動
+    if (!r || !formOpen() || E.orig !== old || S.patchSeq !== patched || (saveBtn && saveBtn.classList.contains('busy'))) return;
+    const a = draftOf(old), b = draftOf(r);
+    let changed = false;
+    Object.keys(b).forEach(k => {
+      if (a[k] === b[k]) return;
+      changed = true;
+      if (E.d[k] === a[k]) E.d[k] = b[k];
+    });
+    E.orig = r;
+    if (changed) refreshForm();
+  }
+
+  /** 不重畫整頁，只把編輯頁的值和選項換成 E.d、S.options 的內容（鍵盤和展開中的欄位不受影響） */
+  function refreshForm() {
+    const d = E.d;
+    const put = (id, f) => { const el = document.getElementById(id); if (el) f(el); };
+    put('amt', el => { if (Number(el.value) !== Number(d.amount)) el.value = d.amount; });
+    put('item', el => { if (el.value.trim() !== d.item) el.value = d.item; });
+    put('v-cat', el => { el.textContent = d.category; });
+    put('v-date', el => { el.textContent = longDate(d.date); });
+    put('v-acct', el => { el.textContent = acctName(d.account) || '未填'; });
+    put('v-owner', el => { el.textContent = d.owner; });
+    put('acc-cat', el => { el.firstElementChild.innerHTML = optGrid(S.options.categories, d.category, 'cat'); });
+    put('acc-acct', el => { el.firstElementChild.innerHTML = accountOpts(); });
+    put('ownerOpts', el => { el.innerHTML = optGrid(ownerList(), d.owner, 'owner'); });
+    E.calYm = d.date.slice(0, 7);
+    drawCal();
+    if (E.canEdit) { E.bindOpts(); E.fitInputs(); updateSaveBtn(); }
+    else app.querySelectorAll('.form .opt').forEach(b => { b.disabled = true; });
   }
 
   /** 日期文字：2026 年 12 月 20 日（日） */
@@ -1009,7 +1103,7 @@
     const b = document.getElementById('save');
     if (!b) return;
     const dirty = E.d.type !== E.kind || Object.keys(formChanges()).length > 0;
-    b.disabled = !dirty || !(Number(E.d.amount) > 0);
+    b.disabled = E.gone || !dirty || !(Number(E.d.amount) > 0);
   }
 
   /** 同時只展開一個欄位 */
@@ -1058,10 +1152,14 @@
       setTimeout(() => toggleAcc(null), ANIM_ON ? 120 : 0);
       updateSaveBtn();
     });
-    pick('cat', 'category', 'v-cat');
-    pick('acct', 'account', 'v-acct');
     function bindOwnerOpts() { pick('owner', 'owner', 'v-owner'); }
-    bindOwnerOpts();
+    // 選項按鈕換過之後（refreshForm）要重新綁定，所以留在 E 裡給它呼叫
+    E.bindOpts = () => {
+      pick('cat', 'category', 'v-cat');
+      pick('acct', 'account', 'v-acct');
+      bindOwnerOpts();
+    };
+    E.bindOpts();
 
     const amt = document.getElementById('amt');
     // 金額欄寬度跟著數字長度，正負號才會貼在數字旁邊
@@ -1077,6 +1175,7 @@
     item.oninput = () => { item.value = item.value.replace(/\n/g, ''); d.item = item.value.trim(); grow(); updateSaveBtn(); };
     item.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); item.blur(); } };
     requestAnimationFrame(grow);
+    E.fitInputs = () => { fit(); grow(); };
 
     document.getElementById('save').onclick = saveForm;
     document.getElementById('del').onclick = deleteFromForm;
@@ -2476,10 +2575,19 @@
       S.ready = true;
       readyDone();
       syncUrl();   // 登入資料用完了，現在才把頁面代號寫進網址
+      // 直接打開編輯頁（聊天卡片的「編輯」）：這筆紀錄和選項跟 boot 同時抓，不要排在後面
+      const em = S.page.match(/^(edit|inc)\/(.+)$/);
+      if (em) {
+        const eid = decodeURIComponent(em[2]);
+        if (em[1] === 'edit' && !findLocal('tx', eid)) fetchTx(eid).catch(() => {});
+        loadOptions().catch(() => {});
+      }
+      const seq0 = S.patchSeq;
       const b = await api('boot', { ym: S.ym });
       S.me = b.me;
       document.documentElement.style.setProperty('--accent', S.me.accent);   // 套用個人主題色
-      if (S.ym === b.month.ym) { S.month = b.month; S.monthStale = false; }
+      // 等 boot 的期間如果已經存檔或刪除過，boot 帶回來的是改之前的內容，不能拿來蓋掉
+      if (S.ym === b.month.ym && S.patchSeq === seq0) { S.month = b.month; S.monthStale = false; S.monthCache[S.ym] = S.month; }
     } catch (e) {
       if (!cached) return showState(e.message || String(e));
       return toast(e.message || String(e));
@@ -2490,8 +2598,8 @@
       route();
     } else if ((pageHash() === '#detail') && S.month) {
       const y = SC.scrollTop; drawDetail(); scrollToY(y);
-    } else if (/^#(edit|inc)\//.test(pageHash()) && E.orig && pageHash().endsWith(encodeURIComponent(E.orig.id))) {
-      // 已經用快取畫好編輯頁了，不重畫，避免把正在打的字洗掉
+    } else if (formOpen()) {
+      syncForm();   // 編輯頁已經畫好了，不重畫，避免把正在打的字洗掉；只核對成最新內容
     } else if (pageHash() === '#savings' || pageHash() === '#me') {
       // 這兩頁打開時已經在等登入、抓到資料會自己更新，再畫一次只會閃一下
     } else if (pageHash() === '#analysis' && !S.anaYear && S.month) {
