@@ -912,7 +912,8 @@
     // 品項
     h += '<div class="card f"><div class="k" style="padding:12px 0 8px">品項</div>' +
       // 用會自動長高的多行欄位，品項很長（載具的商品名稱）也看得到全部的字
-      '<textarea id="item" class="tin tarea" rows="1" maxlength="50" placeholder="例如 午餐"' + dis + '>' + esc(d.item) + '</textarea></div>';
+      // 上限 100 字，要和 Apps Script 儲存品項的上限一致
+      '<textarea id="item" class="tin tarea" rows="1" maxlength="100" placeholder="例如 午餐"' + dis + '>' + esc(d.item) + '</textarea></div>';
 
     // 帳戶＋歸屬
     h += '<div class="card f">' +
@@ -1027,7 +1028,8 @@
     const item = document.getElementById('item');
     item.onfocus = () => toggleAcc(null);
     // 高度跟著字數長；按 Enter 不換行，直接收鍵盤（品項只要一行）
-    const grow = () => { item.style.height = 'auto'; item.style.height = item.scrollHeight + 'px'; };
+    // scrollHeight 不含上下框線，要補上框線高度，最後一行才不會被切掉一點
+    const grow = () => { item.style.height = 'auto'; item.style.height = (item.scrollHeight + item.offsetHeight - item.clientHeight) + 'px'; };
     item.oninput = () => { item.value = item.value.replace(/\n/g, ''); d.item = item.value.trim(); grow(); updateSaveBtn(); };
     item.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); item.blur(); } };
     requestAnimationFrame(grow);
@@ -1141,7 +1143,7 @@
   function splitSheet(t) {
     const sh = openSheet('<h3>拆帳</h3><p class="muted">從這筆 ' + money(t.amount) + ' 元拆出一部分，變成另一筆紀錄。</p>' +
       '<input id="amt2" inputmode="numeric" pattern="[0-9]*" placeholder="拆出的金額，例如 300">' +
-      '<input id="item2" type="text" maxlength="50" placeholder="拆出的品項，例如 衛生紙">' +
+      '<input id="item2" type="text" maxlength="100" placeholder="拆出的品項，例如 衛生紙">' +
       '<button class="btn dark" id="ok">拆開</button>');
     setTimeout(() => sh.querySelector('#amt2').focus(), 280);
     sh.querySelector('#ok').onclick = async () => {
