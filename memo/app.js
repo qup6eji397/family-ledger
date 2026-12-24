@@ -996,6 +996,51 @@
   }
 
   /* ==========================================================
+   * 手機鍵盤
+   * iPhone 的鍵盤是蓋在網頁上面，不會把固定在底部的編輯畫面推上去；新版 iPhone 鍵盤上方還有一條浮著的
+   * 工具列（上下箭頭和打勾），網頁量到的高度不一定有扣掉它。2026-12-24 婷的截圖：輸入框剛好被那條蓋住。
+   * 做法：打字時把編輯畫面縮到看得見的範圍，iPhone 底部再多留 BAR 的空白給工具列
+   * ========================================================== */
+  const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent), BAR = IOS ? 58 : 0;
+  let tall = 0, tallW = 0, seen = 0, kbT = 0;                   // 沒有鍵盤時的高度和當時的寬度、上次量到有鍵盤時看得見的高度、計時器
+  function fitKeyboard() {
+    const vv = window.visualViewport, root = document.documentElement, el = document.activeElement;
+    if (!vv) return;
+    if (tallW !== root.clientWidth) { tallW = root.clientWidth; tall = seen = 0; }   // 手機轉了方向，重新量
+    tall = Math.max(tall, root.clientHeight);
+    let see = 0;
+    if (el && /^(TEXTAREA|INPUT)$/.test(el.tagName)) {
+      if (tall - vv.height > 120) see = seen = vv.height;       // 少了一大塊，就是鍵盤打開了
+      else if (IOS) see = seen || Math.round(tall * .52) + BAR; // iPhone 要等鍵盤完全升起才量得到，先用估的，輸入框才不會被蓋住再跳上來
+    }
+    const was = document.body.classList.contains('kb');
+    document.body.classList.toggle('kb', !!see);
+    document.body.classList.toggle('tight', !!see && see - BAR < 170);   // 半頁剩很矮時只留輸入框，收起鍵盤才出現儲存
+    if (!see) return;
+    root.style.setProperty('--see', see + 'px');
+    root.style.setProperty('--off', vv.offsetTop + 'px');       // 手機自己把畫面往上推的距離
+    root.style.setProperty('--kb', Math.max(tall - see, 0) + BAR + 'px');
+    root.style.setProperty('--bar', BAR + 'px');
+    if (!was && $('.sheet .in')) $('.sheet .in').scrollTop = 0; // 輸入框在最上面
+  }
+  function bindKeyboard() {
+    if (!window.visualViewport) return;
+    const later = () => { clearTimeout(kbT); kbT = setTimeout(() => { kbT = 0; fitKeyboard(); }, 250); };
+    const soon = () => { if (!kbT) fitKeyboard(); };
+    fitKeyboard();
+    visualViewport.addEventListener('resize', soon);
+    visualViewport.addEventListener('scroll', soon);
+    // 點進輸入框馬上調整；離開輸入框晚一點才放回去，因為打字時按「儲存」，按鈕如果馬上移走就會按空
+    document.addEventListener('focusin', e => {
+      if (!/^(TEXTAREA|INPUT)$/.test(e.target.tagName)) return later();
+      clearTimeout(kbT);
+      kbT = 0;
+      fitKeyboard();
+    });
+    document.addEventListener('focusout', later);
+  }
+
+  /* ==========================================================
    * 啟動
    * ========================================================== */
   /**
@@ -1021,6 +1066,7 @@
 
   async function start() {
     if (!window.liff) return fail('請從 LINE 裡打開這個頁面');
+    bindKeyboard();
     if (HALF) S.editId = param('id');
     else {
       const p = param('p');

@@ -205,6 +205,14 @@ body.half .shut, body.half .hd { display: none; }
 body.half .sheet { max-height: none; height: 100%; border-radius: 0; animation: none; }
 body.half .sheet .in { padding-top: 12px; }
 body.half .toast { bottom: calc(80px + var(--safe)); }
+/* 鍵盤打開時（app.js 的 fitKeyboard 加上 kb）：編輯畫面只用看得見的範圍，--bar 是 iPhone 鍵盤上方工具列的高度 */
+body.kb .mask { top: var(--off); bottom: auto; height: var(--see); }
+body.kb .mask > .shut { min-height: 8px; }
+body.kb .sheet, body.half.kb .sheet { max-height: 100%; padding-bottom: var(--bar); }
+body.kb .sheet .ft { padding-bottom: 10px; }
+body.kb.tight .sheet .ft { display: none; }
+body.kb #scroller { padding-bottom: calc(76px + var(--kb)); }   /* 搜尋時，最後幾筆也捲得到鍵盤上面 */
+body.kb .toast, body.half.kb .toast { top: calc(var(--off) + 16px); bottom: auto; }
 /* 切換動畫；什麼時候播放見 app.js 的 play()。
    2026-12-24 婷用手機錄影，原本 28px、先快後慢的版本幾乎看不出來，所以距離加大、速度放平均 */
 .in-r { animation: inR .36s var(--slow); }
