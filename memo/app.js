@@ -52,7 +52,7 @@
   const HELP = [
     ['修浴室燈', '直接打就記起來'],
     ['12/14 12345678', '只有日期是紀錄，不提醒'],
-    ['交月報表 12/31 前3天', '12/28 早上 8 點提醒'],
+    ['交月報表 12/31 前3天', '12/28 的提醒時間提醒'],
     ['下週三10點 開會', '有寫幾點就會提醒'],
     ['1800 提醒大家確認薪資', '四位數時間，18:00 提醒'],
     ['2小時後 關火', '2 小時後提醒'],
@@ -110,6 +110,31 @@
     return '#' + [1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) * (1 - k) + to * k).toString(16).padStart(2, '0')).join('');
   }
   function accent() { return THEMES[S.me && S.me.theme] || THEMES['灰綠']; }
+  /** 轉圈圈。畫面上不寫字，報讀軟體會唸 say */
+  const spin = say => '<i class="spin" role="status"><span class="sr">' + say + '</span></i>';
+  /** 按鈕送出中：鎖住原本的大小，內容換成轉圈。回傳的函式會把按鈕恢復原狀 */
+  function busyBtn(btn, say) {
+    const html = btn.innerHTML, r = btn.getBoundingClientRect(), name = btn.getAttribute('aria-label');
+    btn.style.width = r.width + 'px';
+    btn.style.height = r.height + 'px';
+    btn.disabled = true;
+    btn.classList.add('busy');
+    btn.removeAttribute('aria-label');                          // 有這個名稱的話，報讀軟體不會唸裡面的字
+    btn.innerHTML = spin(say);
+    return () => {
+      btn.innerHTML = html;
+      btn.style.width = btn.style.height = '';
+      btn.disabled = false;
+      btn.classList.remove('busy');
+      if (name) btn.setAttribute('aria-label', name);
+    };
+  }
+  /** '08:00' → 早上 8 點、'13:30' → 下午 1:30。要和 隨手記.gs 的 clockText_ 一樣 */
+  function clockText(at) {
+    const h = Number(at.slice(0, 2)), m = at.slice(3);
+    return (h < 6 ? '凌晨' : h < 12 ? '早上' : h === 12 ? '中午' : h < 18 ? '下午' : '晚上') + ' ' + (h > 12 ? h - 12 : h) + (m === '00' ? ' 點' : ':' + m);
+  }
+  const remindAt = () => clockText(S.me.at || '08:00');           // 手機裡可能還留著沒有這個欄位的舊資料
   function toast(msg, action) {
     $$('.toast').forEach(t => t.remove());
     const t = document.createElement('div');
@@ -220,7 +245,7 @@
     try {
       if (Date.now() - Number(sessionStorage.getItem('memo-login') || 0) < 60000) return;
       sessionStorage.setItem('memo-login', String(Date.now()));
-      if (S.ed) sessionStorage.setItem('memo-draft', JSON.stringify(S.ed));
+      if (S.ed && !S.ed.alone) sessionStorage.setItem('memo-draft', JSON.stringify(S.ed));
     } catch (e) { return; }
     liff.logout();
     liff.login({ redirectUri: backUrl() });
@@ -523,8 +548,10 @@
         '<div class="grp-t">個人設定</div><div class="card lst">' +
         '<div class="li-row">' + ic('<circle cx="12" cy="12" r="8.5"/><circle cx="9" cy="9.5" r="1"/><circle cx="14.5" cy="9" r="1"/><circle cx="9.5" cy="14.5" r="1"/>') + '<span>主題色</span><span class="sw">' +
         Object.keys(THEMES).map(t => '<button class="swatch' + (THEMES[t] === accent() ? ' on' : '') + '" data-theme="' + t + '" aria-label="' + t + '"><i style="background:' + THEMES[t] + '"></i></button>').join('') + '</span></div>' +
-        '<div class="li-row">' + ic('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4"/>') + '<span>沒寫幾點時</span><span class="v">早上 08:00 提醒</span></div>' +
-        '<div class="li-row">' + ic('<path d="M4 12.5V5h7.5l8 8-7 7z"/><path d="M8.2 9.2h.01"/>') + '<span>標籤</span><span class="v">' + esc(allTags().slice(0, 4).join('、')) + (allTags().length > 4 ? '…' : '') + '</span></div></div>' +
+        '<button class="li-row" id="setAt">' + ic('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4"/>') + '<span class="li-2">提醒時間<small>沒寫幾點的，在這個時間提醒</small></span><span class="v">' + remindAt() + '</span><span class="chev">›</span></button>' +
+        '<div class="li-row">' + ic('<path d="M5 6h14v10h-8l-4 3.5V16H5z"/><path d="M12 8.6v4.8M9.6 11h4.8"/>') + '<span class="li-2">新記的預設<small>剛記下來時，誰看得到</small></span><span class="mini" role="group" aria-label="新記的預設">' +
+        [['', '個人'], ['1', '共同']].map(x => '<button data-share="' + x[0] + '" aria-pressed="' + (!!x[0] === !!S.me.share) + '"' + (!!x[0] === !!S.me.share ? ' class="on"' : '') + '>' + x[1] + '</button>').join('') + '</span></div>' +
+        '<button class="li-row" id="setTags">' + ic('<path d="M4 12.5V5h7.5l8 8-7 7z"/><path d="M8.2 9.2h.01"/>') + '<span>管理標籤</span><span class="v">' + allTags().length + ' 個</span><span class="chev">›</span></button></div>' +
         '<div class="grp-t">說明</div><div class="card lst"><button class="li-row" id="help">' + ic('<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.9.6c0 1.6-2.5 2-2.5 3.6M12 16.6h.01"/>') +
         '<span>隨手記指令</span><span class="chev">›</span></button></div>';
     },
@@ -533,11 +560,11 @@
       return '<div class="card pad"><div class="sec">在聊天室直接打字</div><p class="say" style="margin:0 0 6px;font-size:13px">照自己的話打就好，不用先選功能</p>' +
         HELP.map(h => '<div class="help"><code>' + esc(h[0]) + '</code><span>' + esc(h[1]) + '</span></div>').join('') + '</div>' +
         '<div class="card pad"><div class="sec">下面的泡泡</div><p class="say">按「待辦」會在聊天室跳出卡片，可以直接打勾；日曆、買東西、收藏、我的會打開那一頁。要找以前記的，在待辦網頁上面搜尋，或在聊天室打「找」加關鍵字。</p></div>' +
-        '<div class="card pad"><div class="sec">什麼時候會提醒</div><p class="say">有寫幾點、「幾小時後」、「前幾天」或「提醒我」，就會提醒；沒寫幾點的在早上 8 點。只寫日期的當成紀錄，不會提醒。四位數的時間（1100、1800）要放最前面或日期後面；今天已經過了的會排到明天，按「不用提醒」就變成補記。猜錯了，按「不用提醒」泡泡就取消。</p></div>' +
+        '<div class="card pad"><div class="sec">什麼時候會提醒</div><p class="say">有寫幾點、「幾小時後」、「前幾天」或「提醒我」，就會提醒；沒寫幾點的，在你設的提醒時間（' + remindAt() + '），到「我的」可以改。只寫日期的當成紀錄，不會提醒。四位數的時間（1100、1800）要放最前面或日期後面；今天已經過了的會排到明天，按「不用提醒」就變成補記。猜錯了，按「不用提醒」泡泡就取消。</p></div>' +
         '<div class="card pad"><div class="sec">做完了、記錯了</div><p class="say">點圓圈就是完成，紀錄會留著，在待辦最下面的「已完成」，再點一次勾勾就會放回待辦。點內容可以修改，改好按右下角的黑色箭頭。在網頁裡把一筆往左滑，按「刪除」更快，5 秒內可以復原。</p></div>' +
-        '<div class="card pad"><div class="sec">旗幟、標籤、重複、附件</div><p class="say">點旗幟可以選紅、藍綠、綠，聊天室卡片上的旗幟也能點。點開一筆，右上角選標籤，裡面的「管理標籤」可以改名、換顏色或刪除，改名會連舊的記事一起改。下面一排是日期和提醒、重複、附件、移到收藏、刪除，設定過的會有小黑點。設了重複，按完成後會自動排下一次。附件放照片和檔案，一個最大 10 MB，一筆最多 10 個。</p></div>' +
+        '<div class="card pad"><div class="sec">旗幟、標籤、重複、附件</div><p class="say">點旗幟可以選紅、藍綠、綠，聊天室卡片上的旗幟也能點。點開一筆，右上角選標籤，裡面或「我的」的「管理標籤」可以改名、換顏色或刪除，改名會連舊的記事一起改。下面一排是日期和提醒、重複、附件、移到收藏、刪除，設定過的會有小黑點。設了重複，按完成後會自動排下一次。附件放照片和檔案，一個最大 10 MB，一筆最多 10 個。</p></div>' +
         '<div class="card pad"><div class="sec">連結和備註</div><p class="say">貼上網址會存在「收藏」的「連結」，不算待辦。只傳網址時，按「寫備註」泡泡再打一句就補上；之後要改，在連結右邊點筆。幫連結加上期限，就會出現在待辦。</p></div>' +
-        '<div class="card pad"><div class="sec">誰看得到</div><p class="say">記事、資料和照片平常只有自己看得到。剛傳完按「設成共同」泡泡，或在編輯裡改成共同，兩個人才都看得到。買東西一直是共同的。</p></div>' +
+        '<div class="card pad"><div class="sec">誰看得到</div><p class="say">記事、資料和照片平常只有自己看得到。剛傳完按「設成共同」泡泡，或在編輯裡改成共同，兩個人才都看得到。想要一記就是共同的，到「我的」改「新記的預設」。買東西一直是共同的。</p></div>' +
         '<div class="savebar"><button class="btn" id="back">返回</button></div>';
     }
   };
@@ -648,7 +675,7 @@
     if (!n) return;
     const v = document.createElement('div');
     v.className = 'viewer';
-    v.innerHTML = '<div class="im">' + (S.thumbs[id] ? '<img alt="" src="' + S.thumbs[id] + '">' : '載入中') + '</div><div class="cap">' + esc(n.text || '沒寫說明') + '<small>' + (n.shared ? '共同・' : '') + label(n.at.slice(0, 16)) + '</small></div>' +
+    v.innerHTML = '<div class="im">' + (S.thumbs[id] ? '<img alt="" src="' + S.thumbs[id] + '">' : spin('載入中')) + '</div><div class="cap">' + esc(n.text || '沒寫說明') + '<small>' + (n.shared ? '共同・' : '') + label(n.at.slice(0, 16)) + '</small></div>' +
       '<div class="two"><button class="btn" id="vEdit">編輯</button><button class="btn" id="vSave" disabled>下載</button><button class="btn" id="vShut">關閉</button></div>';
     document.body.appendChild(v);
     v.onclick = e => e.stopPropagation();
@@ -697,7 +724,7 @@
   async function viewFile(n, f) {
     const v = document.createElement('div'), pic = /^image\//.test(f.type);
     v.className = 'viewer';
-    v.innerHTML = '<div class="im">載入中</div><div class="cap">' + esc(f.name) + '</div><div class="two" style="grid-template-columns:1fr 1fr"><button class="btn" id="vSave" disabled>下載</button><button class="btn" id="vShut">關閉</button></div>';
+    v.innerHTML = '<div class="im">' + spin('載入中') + '</div><div class="cap">' + esc(f.name) + '</div><div class="two" style="grid-template-columns:1fr 1fr"><button class="btn" id="vSave" disabled>下載</button><button class="btn" id="vShut">關閉</button></div>';
     document.body.appendChild(v);
     v.onclick = e => e.stopPropagation();
     $('#vShut', v).onclick = () => v.remove();
@@ -891,7 +918,10 @@
     }
     if (d.month) { S.month = monthAdd(S.month, Number(d.month)); draw(); play($('.cal', app), d.month > 0 ? 'in-r' : 'in-l'); return $('.cal', app).classList.add('stars'); }
     if (d.url) return liff.openWindow({ url: d.url, external: false });
-    if (d.theme) return setTheme(d.theme);
+    if (d.theme) return setMe('theme', d.theme);
+    if (d.share !== undefined) return !!d.share !== !!S.me.share && setMe('share', !!d.share, d.share ? '之後新記的，兩個人都看得到' : '之後新記的，只有自己看得到');
+    if (b.id === 'setAt') return openSet('at');
+    if (b.id === 'setTags') return openSet('manage');
     if (b.id === 'who') { S.whoOpen = !S.whoOpen; if (!S.whoOpen) return drawClosing(); draw(); return $('.pop', app).classList.add('open'); }
     if (b.id === 'showDone') return toggleDone();
     if (b.id === 'morePics') { S.pics += 27; return draw(); }
@@ -899,12 +929,14 @@
     if (b.id === 'back') return go('me');
     if (b.id === 'add') return openEdit(S.page === 'buy' ? { kind: '買', text: '' } : { kind: '記事', text: '' });
   }
-  async function setTheme(t) {
-    const old = S.me.theme;
-    S.me = Object.assign({}, S.me, { theme: t });
+  /** 主題色、新記的預設：按了馬上換，存不成再換回來。key 同時是後台的功能名稱和欄位名稱 */
+  async function setMe(key, value, said) {
+    const old = S.me[key], one = {};
+    one[key] = value;
+    S.me = Object.assign({}, S.me, one);
     S.seq++;
     draw();
-    try { await api('theme', { theme: t }); persist(); } catch (e) { S.me.theme = old; draw(); toast(e.message); }
+    try { await api(key, one); persist(); if (said) toast(said); } catch (e) { S.me[key] = old; draw(); toast(e.message); }
   }
 
   /* ==========================================================
@@ -930,8 +962,20 @@
   /** 能不能分享到 LINE：要在 LINE 裡，而且後台啟用過；不能用就不放圖示 */
   const canSend = () => { try { return !!liff.isApiAvailable && liff.isApiAvailable('shareTargetPicker'); } catch (e) { return false; } };
 
+  /** 「我的」裡的設定：只打開一個面板，沒有編輯畫面。alone 就是這種情況，返回時直接關掉 */
+  function openSet(name) {
+    S.ed = { alone: true, pan: '', at: S.me.at || '08:00' };
+    $$('.mask').forEach(m => m.remove());
+    const m = document.createElement('div');
+    m.className = 'mask';
+    m.innerHTML = '<button class="shut" aria-label="關閉"></button>';
+    document.body.appendChild(m);
+    m.onclick = onEditTap;
+    m.addEventListener('input', onEditInput);
+    openPan(name);
+  }
   function openEdit(n, draft) {
-    S.ed = draft || { id: n.id || '', kind: n.kind, text: n.text, due: n.id ? dateOf(n) : '', rule: n.rule || '', rep: n.rep || '', tag: n.tag || '', flag: flagOf(n), shared: !!n.shared,
+    S.ed = draft || { id: n.id || '', kind: n.kind, text: n.text, due: n.id ? dateOf(n) : '', rule: n.rule || '', rep: n.rep || '', tag: n.tag || '', flag: flagOf(n), shared: n.id ? !!n.shared : !!S.me.share,
       sub: (n.sub || []).map(x => ({ t: x.t, ok: x.ok })), files: n.files || [], fdel: [], pan: '', cal: '', old: n.id ? n : null };
     const E = S.ed;
     E.add = [];                                                 // 檔案存不進草稿，重新登入後要再選一次
@@ -1023,7 +1067,7 @@
       const time = E.due.slice(11), list = RULES.includes(E.rule) ? RULES : RULES.concat(E.rule);     // 聊天室設的「2小時前」「每3天」也要看得到
       return panel('日期和提醒', '<div class="pickbox">' + calHtml(E.cal, E.due.slice(0, 10), true) + '</div><div class="lab">幾點</div><div class="tm"><input class="tin" id="time" type="time" value="' + time + '" aria-label="幾點"><button class="btn" id="notime">不設幾點</button></div>' +
         '<div class="lab">什麼時候提醒</div><div class="opts">' + list.map(r => '<button class="opt' + (r === E.rule ? ' on' : '') + '" data-rule="' + r + '">' + esc(r === '準時' ? '準時' : ruleText(r, E.due)) + '</button>').join('') + '</div>' +
-        '<div class="lab">「準時」以外的，都在早上 8 點提醒</div><button class="btn wide" id="nodue">不要期限</button>', '完成');
+        '<div class="lab">「準時」以外的，都在' + (E.old && E.old.shared && E.old.by !== S.me.name ? esc(E.old.by) + '設的提醒時間' : remindAt()) + '提醒</div><button class="btn wide" id="nodue">不要期限</button>', '完成');
     },
     rep(E) {
       const m = E.rep.match(/^每(\d+)(.)$/), mine = E.custom || (m && !REPEATS.some(r => r[0] === E.rep));
@@ -1043,6 +1087,11 @@
           : '<div class="cs">' + COLORS.map((c, j) => '<button data-mcol="' + i + ',' + j + '"' + (c === t.c ? ' class="on"' : '') + ' aria-label="底色 ' + (j + 1) + '"><i style="background:' + c + '"></i></button>').join('') + '</div>') + '</div>').join('') +
         '<button class="btn wide" id="madd">＋ 新增標籤</button>', '儲存');
     },
+    at(E) {
+      return panel('提醒時間', '<div class="lab">沒寫幾點的，在這個時間提醒</div><div class="opts">' + ['07:00', '08:00', '09:00', '12:00', '18:00', '21:00'].map(t => '<button class="opt' + (t === E.at ? ' on' : '') + '" data-at="' + t + '">' + clockText(t) + '</button>').join('') + '</div>' +
+        '<div class="lab">自己選</div><div class="tm"><input class="tin" id="at" type="time" value="' + E.at + '" aria-label="自己選時間"></div>' +
+        '<div class="lab">已經排好的會一起改。有寫幾點的，照原本的時間</div>', '儲存');
+    },
     share(E) { return panel('分享到 LINE', '<div class="lab">會傳出去的文字，附件不會一起傳</div><div class="say2">' + esc(shareText(E)) + '</div><button class="btn dark" id="dosend">選好友或群組</button>'); },
     keep() { return askBox('移到收藏的「資料」？', '會離開待辦，也不再提醒。內容和子任務都會留著。', '移到收藏', 'dokeep', 'dark'); },
     del(E) { return askBox('刪除這一筆？', (E.shared || E.kind === '買' ? '對方也會看不到。' : '') + '刪了找不回來。', '刪除', 'delyes', 'redfull'); }
@@ -1056,11 +1105,11 @@
     const E = S.ed, was = E.pan, top = was === name && $('.pb') ? $('.pb').scrollTop : 0;
     E.pan = name;
     $$('.mask .pan, .mask .pback').forEach(x => x.remove());
-    if (!name) return drawEdit();
+    if (!name) return E.alone ? closeEdit() : drawEdit();
     if (was !== name && document.activeElement && document.activeElement.blur) document.activeElement.blur();   // 收起鍵盤，面板才有地方放
     const back = document.createElement('div'), p = document.createElement('div');
     back.className = 'pback';
-    if (was) back.style.animation = 'none';
+    if (was || E.alone) back.style.animation = 'none';
     p.className = 'pan' + (was === name ? '' : ' go');
     p.innerHTML = PANELS[name](E);
     $('.mask').append(back, p);
@@ -1070,7 +1119,7 @@
   function openPan(name) {
     const E = S.ed;
     if (!name) {
-      if (E.pan === 'manage') return pan('tag');
+      if (E.pan === 'manage' && !E.alone) return pan('tag');
       if (E.keepOld) Object.assign(E, E.keepOld);
       E.keepOld = null;
       return pan('');
@@ -1107,7 +1156,8 @@
     if (d.fx) { E.fdel.push(d.fx); drawMore(); drawTools(); return toast('按送出後才會真的拿掉'); }
     if (d.ax) { E.add.splice(d.ax, 1); drawMore(); return drawTools(); }
     // 面板：日期和提醒
-    if (id === 'pok') return E.pan === 'manage' ? saveTags(b) : panOk();
+    if (d.at) { E.at = d.at; return pan('at'); }
+    if (id === 'pok') return E.pan === 'manage' ? saveTags(b) : E.pan === 'at' ? saveAt(b) : panOk();
     if (d.month) { const was = E.cal; E.cal = monthAdd(E.cal, Number(d.month)); pan('clock'); return play($('.pan .cal'), E.cal > was ? 'in-r' : 'in-l'); }
     if (d.day) { setDay(E, d.day); return pan('clock'); }
     if (d.rule !== undefined) {
@@ -1148,7 +1198,10 @@
     const t = e.target, E = S.ed;
     if (t.dataset.sub) E.sub[t.dataset.sub].t = t.value;
     else if (t.dataset.mn) E.mg[t.dataset.mn].n = t.value;
-    else if (t.id === 'time') {
+    else if (t.id === 'at') {
+      if (t.value) E.at = t.value;
+      $$('.pan [data-at]').forEach(b => b.classList.toggle('on', b.dataset.at === E.at));
+    } else if (t.id === 'time') {
       // 只選幾點沒選日期：今天還沒到就是今天，過了就是明天
       const day = E.due.slice(0, 10) || (t.value > now().slice(11) ? today() : addDays(today(), 1));
       E.due = t.value ? day + ' ' + t.value : E.due.slice(0, 10);
@@ -1234,13 +1287,11 @@
     if (E.kind === '記事' && JSON.stringify(cleanSub(E.sub)) !== JSON.stringify(cleanSub(was.sub || []))) p.sub = cleanSub(E.sub);
     if (E.tag !== (was.tag || '')) p.tag = E.tag;
     if (E.flag !== flagOf(was)) p.flag = E.flag;
-    if (E.shared !== !!was.shared && E.kind !== '買') p.shared = E.shared;
+    if ((!old || E.shared !== !!was.shared) && E.kind !== '買') p.shared = E.shared;   // 新增的一定要送，不然會照預設
     if (old && !Object.keys(p).length && !E.add.length && !E.fdel.length) return closeEdit();
     if (old) p.id = old.id;
 
-    const say = t => { btn.textContent = t; };
-    btn.disabled = true;
-    say('存…');
+    busyBtn(btn, '儲存中');                                     // 存好會關掉，失敗會整排重畫，不用自己恢復
     S.busy = (S.busy || 0) + 1;
     try {
       let got = !old || Object.keys(p).length > 1 ? [].concat(await api(!old && E.kind === '買' ? 'buy' : 'save', p)) : [old];
@@ -1249,8 +1300,7 @@
       // 新增的已經存好了：附件如果失敗，再按一次只會重傳附件，不會多出一筆
       if (n && !old && E.kind !== '買') { E.id = n.id; E.old = n; }
       while (E.fdel.length) { n = await api('fileDel', { id: n.id, fid: E.fdel[0] }); E.fdel.shift(); E.files = n.files; E.old = n; patch(n.id, n); }
-      for (let i = 1, all = E.add.length; E.add.length; i++) {
-        say(i + '/' + all);
+      while (E.add.length) {
         const f = E.add[0];
         n = await api('attach', { id: n.id, name: f.name, type: f.type, data: await toBase64(f.blob) });
         E.add.shift();
@@ -1271,8 +1321,7 @@
   /** 刪除、移到收藏：確認後送出，成功才關掉 */
   async function leave(btn, name, said) {
     const id = S.ed.old.id;
-    btn.disabled = true;
-    btn.textContent = '處理中…';
+    busyBtn(btn, '處理中');
     S.busy = (S.busy || 0) + 1;
     try {
       const n = await api(name, { id: id });
@@ -1303,8 +1352,7 @@
     if (list.some(t => !t.n)) return toast('有標籤還沒寫名稱');
     if (list.some(t => !/^[^\s#＃\d][^\s#＃]*$/.test(t.n))) return toast('標籤不能有空白或 #，開頭不能是數字');
     if (list.some((t, i) => list.findIndex(x => x.n === t.n) !== i)) return toast('有兩個標籤同名');
-    btn.disabled = true;
-    btn.textContent = '儲存中';
+    const back = busyBtn(btn, '儲存中');
     S.busy = (S.busy || 0) + 1;
     try {
       const got = await api('tags', { list: list, had: E.had });
@@ -1316,12 +1364,31 @@
       if (E.old) E.old = S.notes.find(n => n.id === E.old.id) || E.old;
       draw();
       if (S.ed !== E) return;
-      pan('tag');
+      pan(E.alone ? '' : 'tag');
       toast(got.count ? '改好了，' + got.count + ' 筆記事一起更新' : '標籤存好了');
     } catch (e) {
       toast(e.message);
-      btn.disabled = false;
-      btn.textContent = '儲存';
+      back();
+    } finally { S.busy--; }
+  }
+
+  /** 存提醒時間。後台會把排好的一起移過去，所以整份重抓 */
+  async function saveAt(btn) {
+    const E = S.ed;
+    if (E.at === (S.me.at || '08:00')) return pan('');
+    const back = busyBtn(btn, '儲存中');
+    S.busy = (S.busy || 0) + 1;
+    try {
+      const got = await api('at', { at: E.at });
+      S.me = Object.assign({}, S.me, { at: got.at });
+      S.seq++;
+      await refresh().catch(() => {});                          // 已經存好了，抓不到最新的也不算失敗
+      draw();
+      if (S.ed === E) pan('');
+      toast('改成' + remindAt() + '提醒' + (got.count ? '，排好的 ' + got.count + ' 筆一起改了' : ''));
+    } catch (e) {
+      toast(e.message);
+      back();
     } finally { S.busy--; }
   }
 
@@ -1342,13 +1409,15 @@
    * ========================================================== */
   const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent), BAR = IOS ? 58 : 0;
   let tall = 0, tallW = 0, seen = 0, kbT = 0;                   // 沒有鍵盤時的高度和當時的寬度、上次量到有鍵盤時看得見的高度、計時器
+  /** 會不會跳出鍵盤。選時間跳出來的是滾輪，浮在畫面上，不佔位置；當成鍵盤的話，面板會縮短留下一片空白（2026-12-24 婷的錄影） */
+  const typing = el => !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(time|file)$/.test(el.type)));
   function fitKeyboard() {
     const vv = window.visualViewport, root = document.documentElement, el = document.activeElement;
     if (!vv) return;
     if (tallW !== root.clientWidth) { tallW = root.clientWidth; tall = seen = 0; }   // 手機轉了方向，重新量
     tall = Math.max(tall, root.clientHeight);
     let see = 0;
-    if (el && /^(TEXTAREA|INPUT)$/.test(el.tagName)) {
+    if (typing(el)) {
       if (tall - vv.height > 120) see = seen = vv.height;       // 少了一大塊，就是鍵盤打開了
       else if (IOS) see = seen || Math.round(tall * .52) + BAR; // iPhone 要等鍵盤完全升起才量得到，先用估的，輸入框才不會被蓋住再跳上來
     }
@@ -1372,7 +1441,7 @@
     visualViewport.addEventListener('scroll', soon);
     // 點進輸入框馬上調整；離開輸入框晚一點才放回去，因為打字時按「儲存」，按鈕如果馬上移走就會按空
     document.addEventListener('focusin', e => {
-      if (!/^(TEXTAREA|INPUT)$/.test(e.target.tagName)) return later();
+      if (!typing(e.target)) return later();
       clearTimeout(kbT);
       kbT = 0;
       fitKeyboard();
@@ -1430,7 +1499,7 @@
     loadGone();
     const cached = loadCache();
     let shown = cached && (HALF ? openById() : (draw(), rollNums(), true));
-    if (!shown) fail('載入中');
+    if (!shown) { fail(''); $('.state').innerHTML = spin('載入中'); }
 
     // (2) 登入，再抓最新的
     try {
@@ -1449,7 +1518,7 @@
         if (!shown || (same && JSON.stringify(fresh) !== before)) { document.body.innerHTML = ''; openById(); }
       } else {
         draw();
-        if (!shown) { play(app, 'fade-in'); rollNums(); }                       // 從「載入中」換成內容時淡入
+        if (!shown) { play(app, 'fade-in'); rollNums(); }                       // 從轉圈換成內容時淡入
       }
       restoreDraft();
     } catch (e) {

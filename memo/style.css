@@ -159,8 +159,14 @@ textarea.tin { resize: none; min-height: 44px; }
 .lst { padding: 0 0 0 16px; overflow: hidden; }
 .li-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding-right: 16px; text-align: left; }
 .li-row + .li-row { border-top: 1px solid var(--line); }
-.li-row > span:first-of-type { flex: 1; }
-.li-row .v { color: var(--sub); font-size: 14px; }
+.li-row > span:first-of-type { flex: 1; min-width: 0; }
+.li-row .v { color: var(--sub); font-size: 14px; flex: none; }
+.li-2 { padding: 8px 0; line-height: 1.35; }
+.li-2 small { display: block; font-size: 12px; color: var(--sub); }
+/* 一列裡的小切換，和家庭記帳的「記帳提醒」一樣，只是高一點比較好按 */
+.mini { display: inline-flex; background: #f1f1f1; border-radius: 12px; padding: 3px; flex: none; }
+.mini button { min-height: 36px; padding: 0 13px; border-radius: 9px; font-size: 14px; }
+.mini button.on { background: var(--ink); color: #fff; font-weight: 600; }
 .li-ic { width: 22px; height: 22px; fill: none; stroke: #555; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .chev { color: #b5b5b5; }
 .sw { display: flex; margin-right: -9px; }
@@ -234,10 +240,15 @@ body:not(.half) .mask:not(.bye) ~ .toast { bottom: auto; top: 16px; }   /* 編�
 .tools .t.set svg { stroke: var(--ink); stroke-width: 2.1; }
 .tools .t.set::after { content: ""; position: absolute; right: 5px; top: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); border: 1.5px solid #fff; box-sizing: content-box; }
 .tools .sp { flex: 1; }
-.tools .own { height: 36px; padding: 0 10px; margin-right: 10px; border-radius: 10px; background: #f1f1f1; font-size: 13px; flex: none; }
-.tools .own.on { background: var(--accent); font-weight: 600; }
+/* 個人／共同和送出鈕一樣大：同高、同寬、同圓角 */
+.tools .own { width: 48px; height: 48px; margin-right: 8px; border-radius: 14px; background: #f1f1f1; font-size: 14px; font-weight: 600; flex: none; }
+.tools .own.on { background: var(--accent); }
 .send { width: 48px; height: 48px; border-radius: 14px; background: var(--ink); color: #fff; font-size: 12px; flex: none; display: grid; place-items: center; }
-.send:disabled { opacity: .55; }
+/* 送出中的轉圈。顏色跟著所在的文字；按鈕大小由 busyBtn 鎖住 */
+.spin { display: inline-block; width: 22px; height: 22px; border: 2.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: turn .7s linear infinite; vertical-align: middle; }
+.busy, .btn.busy { opacity: 1; padding: 0; }
+.send .spin .sr, body.kb .send .spin .sr { display: block; }   /* 送出鈕平常藏起文字，這一句要留給報讀軟體 */
+@keyframes turn { to { transform: rotate(360deg); } }
 /* 從下面滑出來的面板：日期和提醒、重複、標籤、分享、確認 */
 .pback { position: absolute; inset: 0; z-index: 1; background: rgba(0, 0, 0, .38); animation: fade .2s; }
 .pan { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; max-height: calc(100% - 8px); background: #fff; border-radius: 18px 18px 0 0; display: flex; flex-direction: column; }
@@ -302,7 +313,7 @@ body.kb .toast, body.half.kb .toast { top: calc(var(--off) + 16px); bottom: auto
 .in-f { animation: inF .32s var(--slow); }
 .fade-in { animation: fade .22s var(--ease); }
 .mask.bye { pointer-events: none; opacity: 0; transition: opacity .2s; }
-.mask.bye .sheet { transform: translateY(100%); transition: transform .22s var(--ease); }
+.mask.bye .sheet, .mask.bye .pan { transform: translateY(100%); transition: transform .22s var(--ease); }
 @keyframes inR { from { opacity: 0; transform: translateX(72px); } }
 @keyframes inL { from { opacity: 0; transform: translateX(-72px); } }
 @keyframes inF { from { opacity: 0; transform: translateY(18px); } }
