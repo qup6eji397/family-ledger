@@ -53,6 +53,8 @@
     ['澆花 每3天提醒', '固定週期提醒'],
     ['#家庭 1/1 遛狗', '# 後面是標籤'],
     ['買 濕紙巾 牛奶*4', '兩個人共用的清單'],
+    ['貼上網址', '存到收藏的連結，不算待辦'],
+    ['寫備註（泡泡）', '下一句補在剛剛的連結上'],
     ['一次貼好幾行', '存成一篇資料'],
     ['傳照片，再打一句', '那一句是照片的說明'],
     ['找 5678', '找內容、號碼或日期'],
@@ -123,7 +125,13 @@
   const isPlan = n => !n.due && !!n.day && n.day > n.at.slice(0, 10);
   const dateOf = n => n.due || (isPlan(n) ? n.day : '');
   const isLate = n => isOpen(n) && !!n.due && (n.due.length > 10 ? n.due < now() : n.due < today());
-  const todos = () => S.notes.filter(n => n.kind === '記事' && isOpen(n));
+  /** 內容裡的網址。規則要和 隨手記.gs 的 URLS 一樣 */
+  const URLS = /https?:\/\/[^\s<>"「」（）]+/g;
+  /** 拆成備註和網址；存的時候是「備註 網址」放在一起 */
+  const splitLink = text => ({ memo: text.replace(URLS, ' ').replace(/[ \t]+/g, ' ').trim(), urls: text.match(URLS) || [] });
+  /** 單純存起來的連結：沒有期限也沒有提醒。只放收藏，不算待辦；加上期限就會回到待辦（和 隨手記.gs 的 isLink_ 一樣） */
+  const isLink = n => n.kind === '記事' && !n.due && !n.rule && !n.next && !isPlan(n) && splitLink(n.text).urls.length > 0;
+  const todos = () => S.notes.filter(n => n.kind === '記事' && isOpen(n) && !isLink(n));
   const byDate = (a, b) => (dateOf(a) < dateOf(b) ? -1 : dateOf(a) > dateOf(b) ? 1 : 0);
   const byNew = (a, b) => (a.at > b.at ? -1 : a.at < b.at ? 1 : 0);
   /** 0 過期、1 有期限、2 沒有期限、3 紀錄 */
@@ -270,7 +278,9 @@
   }
   function restore(id) {
     const n = S.notes.find(x => x.id === id);
-    if (n && isClosed(n)) change(id, Object.assign({}, n, { status: '未完成', doneBy: '', doneAt: '' }), 'undo', { id: id });
+    if (!n || !isClosed(n)) return;
+    toast(n.kind === '買' ? '放回要買的清單了' : isLink(n) ? '放回收藏的連結了' : '放回待辦了');
+    change(id, Object.assign({}, n, { status: '未完成', doneBy: '', doneAt: '' }), 'undo', { id: id });
   }
 
   /* ==========================================================
@@ -395,6 +405,9 @@
   const DOWN = '<svg aria-hidden="true" width="12" height="8" viewBox="0 0 12 8"><path d="M1.5 1.5L6 6L10.5 1.5" fill="none" stroke="#9a9a9a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const CROSS = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M3 3L13 13M13 3L3 13" fill="none" stroke="#141414" stroke-width="1.7" stroke-linecap="round"/></svg>';
   const firstLine = n => n.text.split('\n')[0];
+  /** 清單上的名稱：有寫備註的連結只顯示備註，網址不用整串露出來 */
+  const nameOf = n => (n.kind === '記事' && splitLink(n.text).urls.length && splitLink(n.text).memo.split('\n')[0]) || firstLine(n);
+  const PEN = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M3 15l.8-3.4L11.9 3.5a1.4 1.4 0 0 1 2 0l.6.6a1.4 1.4 0 0 1 0 2L6.4 14.2z" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-linejoin="round"/></svg>';
   const num = k => '<span class="n" data-n="' + k + '">' + k + '</span>';   // 會跳動的數字，見 rollNums()
 
   /** 包成可以左滑刪除的一列。first 是卡片裡的第一列，上面不畫線 */
@@ -403,7 +416,7 @@
   }
   function rowHtml(n) {
     return swipeHtml(n.id, '<div class="row"><button class="tick" data-done="' + n.id + '" aria-label="完成"><i>' + CHECK + '</i></button>' +
-      '<button class="body" data-edit="' + n.id + '"><span class="tx"><span>' + esc(firstLine(n)) + '</span><small' + (isLate(n) ? ' class="late"' : '') + '>' + esc(whenText(n)) + '</small></span>' +
+      '<button class="body" data-edit="' + n.id + '"><span class="tx"><span>' + esc(nameOf(n)) + '</span><small' + (isLate(n) ? ' class="late"' : '') + '>' + esc(whenText(n)) + '</small></span>' +
       (n.tag ? '<span class="tag">' + esc(n.tag) + '</span>' : '') + FLAG(n.flag) + '</button></div>');
   }
   function filterBar(name, list, on) {
@@ -498,7 +511,8 @@
         HELP.map(h => '<div class="help"><code>' + esc(h[0]) + '</code><span>' + esc(h[1]) + '</span></div>').join('') + '</div>' +
         '<div class="card pad"><div class="sec">下面的泡泡</div><p class="say">按「待辦」會在聊天室跳出卡片，可以直接打勾；日曆、買東西、收藏、我的會打開那一頁。要找以前記的，在待辦網頁上面搜尋，或在聊天室打「找」加關鍵字。</p></div>' +
         '<div class="card pad"><div class="sec">什麼時候會提醒</div><p class="say">有寫幾點、「幾小時後」、「前幾天」或「提醒我」，就會提醒；沒寫幾點的在早上 8 點。只寫日期的當成紀錄，不會提醒。猜錯了，按「不用提醒」泡泡就取消。</p></div>' +
-        '<div class="card pad"><div class="sec">做完了、記錯了</div><p class="say">點圓圈就是完成，紀錄會留著，在待辦最下面「看已完成」可以還原。點內容可以改字、期限、提醒和標籤，也可以刪除。在網頁裡把一筆往左滑，按「刪除」更快，5 秒內可以復原。</p></div>' +
+        '<div class="card pad"><div class="sec">做完了、記錯了</div><p class="say">點圓圈就是完成，紀錄會留著，在待辦最下面的「已完成」，再點一次勾勾就會放回待辦。點內容可以改字、期限、提醒和標籤，也可以刪除。在網頁裡把一筆往左滑，按「刪除」更快，5 秒內可以復原。</p></div>' +
+        '<div class="card pad"><div class="sec">連結和備註</div><p class="say">貼上網址會存在「收藏」的「連結」，不算待辦。只傳網址時，按「寫備註」泡泡再打一句就補上；之後要改，在連結右邊點筆。幫連結加上期限，就會出現在待辦。</p></div>' +
         '<div class="card pad"><div class="sec">誰看得到</div><p class="say">記事、資料和照片平常只有自己看得到。剛傳完按「設成共同」泡泡，或在編輯裡改成共同，兩個人才都看得到。買東西一直是共同的。</p></div>' +
         '<div class="savebar"><button class="btn" id="back">返回</button></div>';
     }
@@ -514,18 +528,35 @@
       return rows.length ? '<section class="card"><h2 class="gh"><span>' + t + '</span><span>' + rows.length + ' 件</span></h2>' + rows.map(rowHtml).join('') + '</section>' : '';
     }).join('') || '<p class="none">這裡沒有還沒完成的事</p>';
     // 搜尋時資料、照片、買東西也一起找，不用先想它放在哪一頁
-    const other = S.word.trim() ? S.notes.filter(n => (n.kind === '資料' || n.kind === '照片' || (n.kind === '買' && isOpen(n))) && ok(n)).sort(byNew) : [];
+    const other = S.word.trim() ? S.notes.filter(n => (n.kind === '資料' || n.kind === '照片' || (isLink(n) && isOpen(n)) || (n.kind === '買' && isOpen(n))) && ok(n)).sort(byNew) : [];
     if (other.length) {
       out += '<section class="card"><h2 class="gh"><span>其他地方</span><span>' + other.length + ' 筆</span></h2>' + other.map(n =>
-        '<div class="row"><button class="body" data-' + (n.kind === '照片' ? 'pic' : 'edit') + '="' + n.id + '"><span class="tx"><span>' + esc(firstLine(n)) + '</span><small>' + n.kind + '・' + label(n.at.slice(0, 10)) + '</small></span></button></div>').join('') + '</section>';
+        '<div class="row"><button class="body" data-' + (n.kind === '照片' ? 'pic' : 'edit') + '="' + n.id + '"><span class="tx"><span>' + esc(nameOf(n)) + '</span><small>' + (isLink(n) ? '連結' : n.kind) + '・' + label(n.at.slice(0, 10)) + '</small></span></button></div>').join('') + '</section>';
     }
     const show = S.showDone || (S.word.trim() && done.length);
-    out += '<button class="wide" id="showDone">' + (show ? '收起已完成' : '看已完成') + '（' + done.length + '）</button>';
-    if (show && done.length) {
-      out += '<section class="card" style="padding:2px 16px">' + done.map((n, i) => swipeHtml(n.id, '<div class="row" style="min-height:54px"><span class="tx"><span class="struck">' + esc(firstLine(n)) + '</span><small>' +
-        esc(label(n.doneAt.slice(0, 10)) + '・' + n.doneBy + (n.status === '不做了' ? ' 決定不做了' : ' 完成')) + '</small></span><button class="link" data-undo="' + n.id + '">還原</button></div>', i ? '' : 'first')).join('') + '</section>';
+    if (done.length) {
+      out += '<section class="card"><button class="gh" id="showDone" aria-expanded="' + !!show + '"><span>已完成</span><span>' + done.length + ' 件' + DOWN + '</span></button>' +
+        // 打了勾的圓圈再點一次就是還原，和打勾是同一個動作
+        (show ? '<div id="doneRows">' + done.map(n => swipeHtml(n.id, '<div class="row"><button class="tick on" data-undo="' + n.id + '" aria-label="還原"><i>' + CHECK + '</i></button>' +
+          '<button class="body" data-edit="' + n.id + '"><span class="tx"><span class="struck">' + esc(nameOf(n)) + '</span><small>' +
+          esc(label(n.doneAt.slice(0, 10)) + '・' + n.doneBy + (n.status === '不做了' ? ' 決定不做了' : ' 完成')) + '</small></span></button></div>')).join('') + '</div>' : '') + '</section>';
     }
     return out;
+  }
+
+  /** 展開或收起「已完成」：高度慢慢變，箭頭跟著轉 */
+  function toggleDone() {
+    if (S.word.trim()) return;                                  // 搜尋時一定會列出來，不用收
+    const opening = !S.showDone;
+    S.showDone = opening;
+    if (opening) draw();
+    const box = $('#doneRows'), arrow = $('#showDone svg');
+    if (!MOTION || !box || !box.animate) return draw();
+    const h = [{ height: '0px', opacity: 0 }, { height: box.offsetHeight + 'px', opacity: 1 }], r = [{ transform: 'rotate(0deg)' }, { transform: 'rotate(180deg)' }];
+    const opt = { duration: 260, easing: 'cubic-bezier(.3, .5, .3, 1)', fill: opening ? 'none' : 'forwards' };
+    box.style.overflow = 'hidden';
+    arrow.animate(opening ? r : r.slice().reverse(), opt);
+    box.animate(opening ? h : h.slice().reverse(), opt).onfinish = () => { if (S.showDone === opening) draw(); };
   }
 
   function docsHtml() {
@@ -543,11 +574,15 @@
   /** 連結不用另外存：記過的內容裡有網址就會出現 */
   function linksHtml() {
     const list = [];
-    S.notes.filter(n => n.kind !== '買').sort(byNew).forEach(n => (n.text.match(/https?:\/\/[^\s<>"「」（）]+/g) || []).forEach(u => {
+    S.notes.filter(n => n.kind !== '買').sort(byNew).forEach(n => splitLink(n.text).urls.forEach((u, i, all) => {
       let host = '';
       try { host = new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return; }
-      const name = n.text.replace(/https?:\/\/\S+/g, ' ').trim().split('\n')[0].trim() || host;
-      list.push('<button class="lk" data-url="' + esc(u) + '"><i>' + esc(Array.from(name)[0].toUpperCase()) + '</i><span class="tx"><span>' + esc(name) + '</span><small>' + esc(host) + '・' + label(n.at.slice(0, 10)) + '</small></span></button>');
+      const memo = splitLink(n.text).memo.split('\n')[0], name = memo || host;
+      // 點主體打開網站，右邊的筆改備註。上面是備註、下面是網站，沒寫備註就提示可以寫
+      const row = '<div class="row"><button class="lk" data-url="' + esc(u) + '"><i>' + esc(Array.from(name)[0].toUpperCase()) + '</i><span class="tx"><span>' + esc(name) + '</span><small>' +
+        esc([memo ? host : '還沒寫備註', n.shared ? '共同' : '', label(n.at.slice(0, 10)), n.tag].filter(Boolean).join('・')) + '</small></span></button><button class="pen" data-edit="' + n.id + '" aria-label="' + (memo ? '改備註' : '寫備註') + '">' + PEN + '</button></div>';
+      // 單純的連結才能左滑刪除。資料、待辦、照片裡的網址，左滑會把整篇一起刪掉，所以只能點筆進去
+      list.push(isLink(n) && all.length === 1 ? swipeHtml(n.id, row, list.length ? '' : 'first') : row);
     }));
     return list.length ? '<section class="card" style="padding:2px 16px">' + list.join('') + '</section>' : '<p class="none">還沒有連結。傳有網址的訊息，就會出現在這裡。</p>';
   }
@@ -785,7 +820,7 @@
     if (d.del) { swEl = null; return drop(d.del); }
     if (d.tab) return go(d.tab);
     if (d.done) { b.classList.add('on'); b.closest('.row').classList.add('go'); return void setTimeout(() => finish(d.done), 220); }   // 先看到打勾再收起來
-    if (d.undo) return restore(d.undo);
+    if (d.undo) { b.classList.remove('on'); return void setTimeout(() => restore(d.undo), 180); }   // 先看到勾勾拿掉
     if (d.edit) return find(d.edit) && openEdit(find(d.edit));
     if (d.pic) return viewPhoto(d.pic);
     if (d.who) { const was = heroNums(); S.who = d.who; S.whoOpen = false; drawClosing(); rollNums(was); return play($('#found'), 'in-f'); }
@@ -810,7 +845,7 @@
     if (d.url) return liff.openWindow({ url: d.url, external: false });
     if (d.theme) return setTheme(d.theme);
     if (b.id === 'who') { S.whoOpen = !S.whoOpen; if (!S.whoOpen) return drawClosing(); draw(); return $('.pop', app).classList.add('open'); }
-    if (b.id === 'showDone') { S.showDone = !S.showDone; return draw(); }
+    if (b.id === 'showDone') return toggleDone();
     if (b.id === 'morePics') { S.pics += 27; return draw(); }
     if (b.id === 'help') return go('help');
     if (b.id === 'back') return go('me');
@@ -831,11 +866,14 @@
   function openEdit(n, draft) {
     S.ed = draft || { id: n.id || '', kind: n.kind, text: n.text, due: n.id ? dateOf(n) : '', rule: n.rule || '', tag: n.tag || '', flag: !!n.flag, shared: !!n.shared, acc: '', cal: '', old: n.id ? n : null };
     const E = S.ed, isBuy = E.kind === '買';
+    // 有網址的記事：輸入框只放備註，網址列在下面，改備註就不會動到網址
+    const link = E.kind === '記事' && E.old ? splitLink(E.old.text) : { urls: [] };
+    if (link.urls.length && !E.urls) { E.urls = link.urls; E.text = link.memo; E.memo = link.memo; }
     $$('.mask').forEach(m => m.remove());
     const m = document.createElement('div');
     m.className = 'mask';
     m.innerHTML = '<button class="shut" aria-label="關閉"></button><div class="sheet" role="dialog" aria-label="編輯"><div class="hd"><span>' + (E.id ? '編輯' : isBuy ? '加要買的東西' : '記一筆') + '</span><button class="x" aria-label="關閉">' + CROSS + '</button></div>' +
-      '<div class="in"><label><span class="sr">內容</span><textarea class="tin" id="text" rows="1" placeholder="' + (E.kind === '照片' ? '寫一句說明，之後找得到' : isBuy && !E.id ? '可以一次寫好幾樣，用空白隔開' : '要記什麼') + '">' + esc(E.text) + '</textarea></label><div id="rows" style="margin-top:6px"></div>' +
+      '<div class="in"><label><span class="sr">內容</span><textarea class="tin" id="text" rows="1" placeholder="' + (E.urls ? '寫備註，之後找得到' : E.kind === '照片' ? '寫一句說明，之後找得到' : isBuy && !E.id ? '可以一次寫好幾樣，用空白隔開' : '要記什麼') + '">' + esc(E.text) + '</textarea></label>' + (E.urls || []).map(u => '<button class="url" data-open="' + esc(u) + '">' + esc(u) + '</button>').join('') + '<div id="rows" style="margin-top:6px"></div>' +
       '<div style="height:10px"></div></div>' +
       // 底部固定一排：左邊刪除、右邊儲存；新增時還沒有東西可以刪，只放儲存
       '<div class="ft' + (E.id ? ' two' : '') + '">' + (E.id ? '<button class="btn del" id="del">刪除這筆</button>' : '') + '<button class="btn dark" id="save">儲存</button></div></div>';
@@ -892,6 +930,7 @@
     if (!b || !E) return;
     const d = b.dataset;
     if (b.classList.contains('shut') || b.classList.contains('x')) return closeEdit();
+    if (d.open) return liff.openWindow({ url: d.open, external: false });
     if (b.id === 'save') return save(b);
     if (b.id === 'del') return askDelete(b);
     if (d.back) { restoreHere(); return; }
@@ -922,7 +961,8 @@
   }
 
   async function save(btn) {
-    const E = S.ed, old = E.old, text = E.text.trim();
+    const E = S.ed, old = E.old;
+    const text = !E.urls ? E.text.trim() : E.text.trim() === E.memo ? old.text : [E.text.trim()].concat(E.urls).filter(Boolean).join(' ');   // 備註沒改就整串照舊
     if (!text && E.kind !== '照片') return toast('還沒寫內容');
     if (E.rule && !E.due && !/^每/.test(E.rule)) { E.acc = 'due'; drawRows(); return toast('要提醒的話，請先選期限'); }
     // 只送有改到的欄位
@@ -948,7 +988,7 @@
       const n = got[0];
       closeEdit();
       draw();
-      if (!HALF) toast(!n ? '本來就在清單上了' : n.next ? label(n.next) + ' 提醒你' : '存好了');
+      if (!HALF) toast(!n ? '本來就在清單上了' : n.next ? label(n.next) + ' 提醒你' : isLink(n) ? '存在收藏的連結' : '存好了');
     } catch (e) {
       toast(e.message);
       btn.disabled = false;
@@ -1103,7 +1143,7 @@
         const fresh = S.notes.find(n => n.id === S.editId);
         if (!fresh) return fail('找不到這一筆，可能已經刪除了');
         // 畫面上是舊的，而使用者還沒動過，就換成最新的；已經在改就留著他打的
-        const E = S.ed, same = E && E.old && E.text === E.old.text && E.due === dateOf(E.old) && E.rule === E.old.rule && E.tag === E.old.tag && E.flag === E.old.flag && E.shared === E.old.shared;
+        const E = S.ed, same = E && E.old && E.text === (E.urls ? E.memo : E.old.text) && E.due === dateOf(E.old) && E.rule === E.old.rule && E.tag === E.old.tag && E.flag === E.old.flag && E.shared === E.old.shared;
         if (!shown || (same && JSON.stringify(fresh) !== before)) { document.body.innerHTML = ''; openById(); }
       } else {
         draw();
