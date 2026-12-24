@@ -93,7 +93,7 @@
     return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
   /** 台灣的現在，'yyyy-MM-dd HH:mm'。手機在別的時區也不會算錯天 */
-  function now() { return new Date(Date.now() + 288e5).toISOString().slice(0, 16).replace('T', ' '); }
+  function now(add) { return new Date(Date.now() + 288e5 + (add || 0) * 6e4).toISOString().slice(0, 16).replace('T', ' '); }
   function today() { return now().slice(0, 10); }
   function addDays(day, n) { return new Date(Date.parse(day) + n * 864e5).toISOString().slice(0, 10); }
   function daysTo(day) { return Math.round((Date.parse(day.slice(0, 10)) - Date.parse(today())) / 864e5); }
@@ -156,7 +156,8 @@
   /** 寫在未來的紀錄日期（「12/31 看牙」，記的那天還沒到）：當成那天有事，但不會變成過期 */
   const isPlan = n => !n.due && !!n.day && n.day > n.at.slice(0, 10);
   const dateOf = n => n.due || (isPlan(n) ? n.day : '');
-  const isLate = n => isOpen(n) && !!n.due && (n.due.length > 10 ? n.due < now() : n.due < today());
+  /** 過期了沒。有寫幾點的，過了 60 分鐘才算，剛到的提醒才不會一片紅。要和 隨手記.gs 的 isLate_ 一樣 */
+  const isLate = n => isOpen(n) && !!n.due && (n.due.length > 10 ? n.due < now(-60) : n.due < today());
   /** 內容裡的網址。規則要和 隨手記.gs 的 URLS 一樣 */
   const URLS = /https?:\/\/[^\s<>"「」（）]+/g;
   /** 拆成備註和網址；存的時候是「備註 網址」放在一起 */
@@ -190,6 +191,7 @@
       const k = daysTo(d);
       out.push(label(d));
       if (isLate(n)) out.push(k < 0 ? '過了 ' + -k + ' 天' : '時間過了');
+      else if (isOpen(n) && d.length > 10 && d <= now()) out.push('時間到了');
       else if (k >= 0) out.push(k === 0 ? '今天' : k === 1 ? '明天' : '剩 ' + k + ' 天');
     } else if (n.day) out.push('記在 ' + label(n.day));
     else if (n.rule) out.push(ruleText(n.rule) + '提醒');
