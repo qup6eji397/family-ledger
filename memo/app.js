@@ -350,7 +350,7 @@
     },
 
     keep() {
-      return filterBar('keep', ['資料', '連結', '照片'], S.keep) + ({ '資料': docsHtml, '連結': linksHtml, '照片': photosHtml }[S.keep])();
+      return filterBar('keep', ['資料', '連結', '照片'], S.keep) + '<div id="kept">' + ({ '資料': docsHtml, '連結': linksHtml, '照片': photosHtml }[S.keep])() + '</div>';
     },
 
     me() {
@@ -509,12 +509,31 @@
   /* ==========================================================
    * 畫出目前這一頁，並接上按鈕
    * ========================================================== */
+  /**
+   * 切換動畫，樣子和家庭記帳一樣（動畫本身寫在 style.css）：
+   *   in-f 淡入：換分頁　in-r 從右邊滑入：往裡一層、下個月　in-l 從左邊滑回：返回、上個月　fade-in：只換篩選結果
+   * 只在使用者按了東西時播放；背景更新資料只呼叫 draw()，畫面不會自己動
+   */
+  function play(el, name) {
+    if (!el) return;
+    el.classList.remove('in-r', 'in-l', 'in-f', 'fade-in');
+    void el.offsetWidth;                                        // 強制重新計算，同一個動畫才能重播
+    el.classList.add(name);
+  }
+  /** 底部的「返回」移到頁面外面。留在 #app 裡，滑動時手機會把它算在頁面裡，按鈕會跟著跳 */
+  function placeBar() {
+    $$('body > .savebar').forEach(b => b.remove());
+    const bar = $('.savebar', app);
+    if (bar) document.body.appendChild(bar);
+  }
+
   function draw() {
     if (HALF || !S.notes) return;
     document.documentElement.style.setProperty('--accent', accent());
     const typing = document.activeElement && document.activeElement.id === 'word';
     if (typing) $('#found').innerHTML = foundHtml();            // 正在打字：只換下面的結果
     else app.innerHTML = PAGES[S.page]();
+    placeBar();
     const tab = S.page === 'help' ? 'me' : S.page;
     $$('.tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     $('.tabbar').hidden = S.page === 'help';
@@ -523,12 +542,14 @@
     if (S.page === 'keep' && S.keep === '照片') loadThumbs();
   }
   function go(page) {
+    const from = S.page;
     S.page = page;
     S.whoOpen = false;
     // 用 replaceState，不新增瀏覽紀錄；登入完成前不能改網址，會洗掉 LINE 放在 # 後面的登入資料
     if (S.ready) history.replaceState(null, '', location.pathname + '?p=' + page.replace('help', 'me'));
     draw();
     SC.scrollTop = 0;
+    if (page !== from) play(app, page === 'help' ? 'in-r' : from === 'help' ? 'in-l' : 'in-f');
     if (S.ready && Date.now() - S.fetched > 60000) refresh().then(draw).catch(() => {});   // 超過 1 分鐘就在背景更新
   }
 
@@ -543,15 +564,15 @@
     if (d.undo) return restore(d.undo);
     if (d.edit) return find(d.edit) && openEdit(find(d.edit));
     if (d.pic) return viewPhoto(d.pic);
-    if (d.who) { S.who = d.who; S.whoOpen = false; return draw(); }
-    if (d.tag) { S.tag = d.tag; return draw(); }
-    if (d.keep) { S.keep = d.keep; return draw(); }
+    if (d.who) { S.who = d.who; S.whoOpen = false; draw(); return play($('#found'), 'fade-in'); }
+    if (d.tag) { S.tag = d.tag; draw(); return play($('#found'), 'fade-in'); }
+    if (d.keep) { S.keep = d.keep; draw(); return play($('#kept'), 'in-f'); }
     if (d.doc) { S.openDocs[d.doc] = !S.openDocs[d.doc]; return draw(); }
     if (d.day) { S.day = d.day; return draw(); }
-    if (d.month) { S.month = monthAdd(S.month, Number(d.month)); return draw(); }
+    if (d.month) { S.month = monthAdd(S.month, Number(d.month)); draw(); return play($('.cal', app), d.month > 0 ? 'in-r' : 'in-l'); }
     if (d.url) return liff.openWindow({ url: d.url, external: false });
     if (d.theme) return setTheme(d.theme);
-    if (b.id === 'who') { S.whoOpen = !S.whoOpen; return draw(); }
+    if (b.id === 'who') { S.whoOpen = !S.whoOpen; draw(); return play($('.pop'), 'fade-in'); }
     if (b.id === 'showDone') { S.showDone = !S.showDone; return draw(); }
     if (b.id === 'morePics') { S.pics += 27; return draw(); }
     if (b.id === 'help') return go('help');
@@ -593,7 +614,7 @@
   function closeEdit() {
     if (HALF) return liff.isInClient() ? liff.closeWindow() : toast('可以關掉這一頁了');
     S.ed = null;
-    $$('.mask').forEach(m => m.remove());
+    $$('.mask').forEach(m => { m.classList.add('bye'); setTimeout(() => m.remove(), 220); });   // 先滑下去再拿掉
   }
 
   /** 內容下面的各列。點選項時只重畫這一塊，打字的游標不會跑掉 */
@@ -637,6 +658,7 @@
     if (b.id === 'save') return save(b);
     if (b.id === 'del') return askDelete(b);
     if (d.back) { restoreHere(); return; }
+    const acc = E.acc, cal = E.cal;                             // 記住按之前的樣子，等一下只有剛打開的那塊要動
     if (d.acc) { E.acc = E.acc === d.acc ? '' : d.acc; E.cal = ''; }
     else if (d.cal) E.cal = E.cal ? '' : (E.due || today()).slice(0, 7);
     else if (d.month) E.cal = monthAdd(E.cal, Number(d.month));
@@ -658,6 +680,8 @@
       return;
     } else return;
     drawRows();
+    if (E.acc && E.acc !== acc) play($('#rows .opts'), 'in-f');
+    if (E.cal && E.cal !== cal) play(cal ? $('#rows .cal') : $('#rows .pickbox'), !cal ? 'in-f' : E.cal > cal ? 'in-r' : 'in-l');
   }
 
   async function save(btn) {
@@ -795,7 +819,10 @@
         // 畫面上是舊的，而使用者還沒動過，就換成最新的；已經在改就留著他打的
         const E = S.ed, same = E && E.old && E.text === E.old.text && E.due === dateOf(E.old) && E.rule === E.old.rule && E.tag === E.old.tag && E.flag === E.old.flag && E.shared === E.old.shared;
         if (!shown || (same && JSON.stringify(fresh) !== before)) { document.body.innerHTML = ''; openById(); }
-      } else draw();
+      } else {
+        draw();
+        if (!shown) play(app, 'fade-in');                       // 從「載入中」換成內容時淡入
+      }
       restoreDraft();
     } catch (e) {
       if (!shown || /還沒登記/.test(e.message)) return fail(e.message || String(e));

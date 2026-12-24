@@ -7,7 +7,8 @@
   --accent: #a9bdb1;
   --bg: #f4f4f2; --ink: #141414; --sub: #6b6b6b; --line: #ececec; --late: #a3201a;
   --safe: env(safe-area-inset-bottom);
-  --spring: cubic-bezier(.34, 1.4, .64, 1);
+  --spring: cubic-bezier(.34, 1.4, .64, 1);   /* 稍微回彈 */
+  --ease: cubic-bezier(.2, .8, .2, 1);        /* 先快後慢 */
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
@@ -164,7 +165,7 @@ textarea.tin { resize: none; min-height: 44px; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast button { color: #fff; font-weight: 700; font-size: 14px; text-decoration: underline; padding: 4px 0; }
 
-body:not(.half) .mask ~ .toast { bottom: auto; top: 16px; }   /* 編輯時提示放上面，不擋住選項 */
+body:not(.half) .mask:not(.bye) ~ .toast { bottom: auto; top: 16px; }   /* 編輯時提示放上面，不擋住選項 */
 
 /* 編輯畫面。滿頁裡是從下面滑上來的一半；半頁 LIFF（body.half）裡就是整個畫面 */
 .mask { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .35); display: flex; flex-direction: column; justify-content: flex-end; animation: fade .2s; }
@@ -188,6 +189,16 @@ body.half .shut, body.half .hd { display: none; }
 body.half .sheet { max-height: none; height: 100%; border-radius: 0; animation: none; }
 body.half .sheet .in { padding-top: 12px; }
 body.half .toast { bottom: calc(80px + var(--safe)); }
+/* 切換動畫，數值和家庭記帳相同；什麼時候播放見 app.js 的 play() */
+.in-r { animation: inR .3s var(--ease); }
+.in-l { animation: inL .3s var(--ease); }
+.in-f { animation: inF .25s var(--ease); }
+.fade-in { animation: fade .22s var(--ease); }
+.mask.bye { pointer-events: none; opacity: 0; transition: opacity .2s; }
+.mask.bye .sheet { transform: translateY(100%); transition: transform .22s var(--ease); }
+@keyframes inR { from { opacity: 0; transform: translateX(28px); } }
+@keyframes inL { from { opacity: 0; transform: translateX(-28px); } }
+@keyframes inF { from { opacity: 0; transform: translateY(6px); } }
 @keyframes up { from { transform: translateY(40%); } }
 @keyframes fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
