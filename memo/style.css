@@ -178,6 +178,49 @@ textarea.tin { resize: none; min-height: 44px; }
 .help span { text-align: right; font-size: 13px; color: var(--sub); }
 .say { margin: 0; font-size: 14px; line-height: 1.7; color: var(--sub); }
 
+/* 教學手冊：g- 開頭的都只用在這一頁 */
+.g-h { font-size: 22px; font-weight: 700; margin: 4px 0; }
+.g-n { display: flex; align-items: center; gap: 9px; margin: 0 0 6px; font-size: 17px; font-weight: 700; }
+.g-n i { width: 24px; height: 24px; border-radius: 8px; background: var(--accent); font-size: 14px; font-style: normal; display: flex; align-items: center; justify-content: center; flex: none; }
+.g-s + .g-s { border-top: 1px solid var(--line); }
+.g-a { flex: none; transition: transform .25s var(--ease); }
+.g-s.open .g-a { transform: rotate(180deg); }
+.g-s .li-row > span { white-space: normal; line-height: 1.4; }
+.g-s.open .li-row > span { font-weight: 700; }
+/* 收起時高度是 0，打開時是內容的高度；visibility 讓收起的內容不會被報讀軟體唸到 */
+.g-b { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows .28s var(--ease), visibility .28s; }
+.g-b > div { overflow: hidden; min-height: 0; padding-right: 16px; }
+.g-s.open .g-b { grid-template-rows: 1fr; visibility: visible; }
+.g-b > div::after { content: ''; display: block; height: 14px; }
+.g-b .say { margin: 8px 0 0; }
+.g-b .say b { color: var(--ink); }
+.g-b .help:first-child { border-top: 0; padding-top: 2px; }
+.g-b .help code { white-space: normal; flex: 0 1 auto; }
+.g-b .help span { flex: 1 0 38%; }
+/* 小圖：聊天室 */
+.g-c { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; background: var(--bg); border-radius: 12px; padding: 11px; margin-top: 10px; font-size: 14px; }
+.g-c span { max-width: 88%; overflow-wrap: anywhere; line-height: 1.45; }
+.g-me, .g-bot { padding: 7px 12px; border-radius: 14px; }
+.g-me { align-self: flex-end; background: var(--accent); }
+.g-bot { background: #fff; }
+.g-ch { display: flex; flex-wrap: wrap; gap: 6px; }
+.g-ch i { font-style: normal; font-size: 13px; padding: 4px 10px; border-radius: 14px; background: #fff; box-shadow: inset 0 0 0 1px #d5d5d5; }
+/* 小圖：卡片和一列 */
+.g-card { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-top: 10px; }
+.g-card > b:empty { display: none; }
+.g-card .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.g-card .btn { padding: 8px; font-size: 14px; border-radius: 10px; }
+.g-r { display: flex; align-items: center; gap: 8px; min-height: 48px; }
+.g-r .tick { margin-right: -10px; }
+.g-r .tx > span { white-space: nowrap; }
+.g-sw { display: flex; align-items: stretch; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-top: 12px; }
+.g-sw .g-r { flex: 1; min-width: 0; padding-left: 4px; }
+.g-sw em { font-style: normal; font-weight: 600; background: var(--late); color: #fff; padding: 0 18px; display: flex; align-items: center; }
+.g-st { display: flex; justify-content: space-between; font-size: 12px; color: var(--sub); }
+.g-st span { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.g-t { display: grid; grid-template-columns: 22px auto; column-gap: 12px; align-items: center; padding: 7px 0; font-size: 14px; }
+.g-t span { grid-column: 2; font-size: 13px; color: var(--sub); }
+
 /* 按鈕 */
 .btn { padding: 12px; border-radius: 14px; background: #f1f1f1; font-weight: 600; text-align: center; }
 .btn.dark { background: var(--ink); color: #fff; width: 100%; }

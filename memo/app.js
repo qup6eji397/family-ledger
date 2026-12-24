@@ -48,14 +48,14 @@
     'M19.4 2.3Q22.0 -0.5 24.6 2.3L27.4 5.4Q30.0 8.2 33.8 8.9L38.0 9.8Q41.8 10.6 40.6 14.2L39.2 18.3Q38.0 22.0 38.9 25.5L40.0 29.4Q41.0 32.9 37.5 33.9L33.5 34.9Q30.0 35.8 27.4 38.7L24.6 41.9Q22.0 44.8 19.4 41.9L16.6 38.7Q14.0 35.8 10.4 35.0L6.4 34.0Q2.8 33.1 3.8 29.5L5.0 25.6Q6.0 22.0 4.9 18.4L3.6 14.3Q2.5 10.7 6.2 9.9L10.3 9.0Q14.0 8.2 16.6 5.4Z',
     'M20.2 2.2Q22.0 0.5 23.8 2.2L25.5 3.9Q27.3 5.6 29.9 5.2L32.3 4.7Q34.9 4.3 35.2 6.9L35.6 9.3Q35.9 11.9 37.9 13.1L39.9 14.3Q41.9 15.5 41.0 17.7L40.1 19.8Q39.2 22.0 40.4 24.3L41.5 26.4Q42.7 28.7 40.4 29.9L38.2 31.0Q35.9 32.1 35.4 34.5L35.0 36.8Q34.5 39.2 32.0 38.9L29.7 38.6Q27.3 38.4 25.5 40.1L23.8 41.8Q22.0 43.5 20.2 41.8L18.5 40.1Q16.7 38.4 14.1 38.8L11.7 39.3Q9.1 39.7 8.8 37.1L8.4 34.7Q8.1 32.1 6.1 30.9L4.1 29.7Q2.1 28.5 3.0 26.3L3.9 24.2Q4.8 22.0 3.6 19.7L2.5 17.6Q1.3 15.3 3.6 14.1L5.8 13.0Q8.1 11.9 8.6 9.5L9.0 7.2Q9.5 4.8 12.0 5.1L14.3 5.4Q16.7 5.6 18.5 3.9Z'];
 
-  /** 「我的 › 隨手記指令」的內容。只列已經做好的功能；改了聊天室的規則，這裡也要一起改 */
+  /** 「我的 › 隨手記指令」的內容：只列可以打的字，說明寫在教學手冊（guideParts）。改了聊天室的規則，兩邊都要改 */
   const HELP = [
     ['修浴室燈', '直接打就記起來'],
     ['12/14 12345678', '只有日期是紀錄，不提醒'],
     ['交月報表 12/31 前3天', '12/28 的提醒時間提醒'],
     ['下週三10點 開會', '有寫幾點就會提醒'],
-    ['1800 提醒大家確認薪資', '四位數時間，18:00 提醒'],
-    ['2小時後 關火', '2 小時後提醒'],
+    ['1800 提醒大家交表單', '四位數時間，18:00 提醒'],
+    ['2小時後 收衣服', '2 小時後提醒'],
     ['澆花 每3天提醒', '固定週期提醒'],
     ['#家庭 1/1 遛狗', '# 後面是標籤'],
     ['買 濕紙巾 牛奶*4', '兩個人共用的清單'],
@@ -82,6 +82,7 @@
     day: '', month: '',  // 日曆選到的日期、正在看的月份
     keep: '資料', openDocs: {}, pics: 27,
     thumbs: {},          // 縮圖，只留在記憶體，關掉網頁就沒了
+    guide: {},           // 教學手冊裡打開的段落
     gone: {},            // 左滑刪掉、還沒真的送出的：編號 → 原本那一筆
     ed: null             // 正在編輯的那一筆
   };
@@ -253,7 +254,7 @@
     liff.login({ redirectUri: backUrl() });
   }
   function backUrl() {
-    return location.origin + location.pathname + (HALF ? '?id=' + encodeURIComponent(S.editId || '') : '?p=' + S.page.replace('help', 'me'));
+    return location.origin + location.pathname + (HALF ? '?id=' + encodeURIComponent(S.editId || '') : '?p=' + (S.page === 'help' ? 'me' : S.page));
   }
 
   /* ---------- 手機裡的暫存：下次打開先畫上次的資料 ---------- */
@@ -554,22 +555,116 @@
         '<div class="li-row">' + ic('<path d="M5 6h14v10h-8l-4 3.5V16H5z"/><path d="M12 8.6v4.8M9.6 11h4.8"/>') + '<span class="li-2">新記的預設<small>剛記下來時，誰看得到</small></span><span class="mini" role="group" aria-label="新記的預設">' +
         [['', '個人'], ['1', '共同']].map(x => '<button data-share="' + x[0] + '" aria-pressed="' + (!!x[0] === !!S.me.share) + '"' + (!!x[0] === !!S.me.share ? ' class="on"' : '') + '>' + x[1] + '</button>').join('') + '</span></div>' +
         '<button class="li-row" id="setTags">' + ic('<path d="M4 12.5V5h7.5l8 8-7 7z"/><path d="M8.2 9.2h.01"/>') + '<span>管理標籤</span><span class="v">' + allTags().length + ' 個</span><span class="chev">›</span></button></div>' +
-        '<div class="grp-t">說明</div><div class="card lst"><button class="li-row" id="help">' + ic('<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.9.6c0 1.6-2.5 2-2.5 3.6M12 16.6h.01"/>') +
-        '<span>隨手記指令</span><span class="chev">›</span></button></div>';
+        '<div class="grp-t">說明</div><div class="card lst"><button class="li-row" data-go="guide">' + ic('<path d="M12 6.8C10.2 5.4 7.6 5 4.5 5v13c3.1 0 5.7.4 7.5 1.8 1.8-1.4 4.4-1.8 7.5-1.8V5c-3.1 0-5.7.4-7.5 1.8zM12 6.8v13"/>') +
+        '<span class="li-2">教學手冊<small>第一次用，從這裡開始</small></span><span class="chev">›</span></button><button class="li-row" id="help" data-go="help">' + ic('<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.9.6c0 1.6-2.5 2-2.5 3.6M12 16.6h.01"/>') +
+        '<span class="li-2">隨手記指令<small>可以打哪些字</small></span><span class="chev">›</span></button></div>';
     },
 
     help() {
       return '<div class="card pad"><div class="sec">在聊天室直接打字</div><p class="say" style="margin:0 0 6px;font-size:13px">照自己的話打就好，不用先選功能</p>' +
         HELP.map(h => '<div class="help"><code>' + esc(h[0]) + '</code><span>' + esc(h[1]) + '</span></div>').join('') + '</div>' +
-        '<div class="card pad"><div class="sec">下面的泡泡</div><p class="say">按「待辦」會在聊天室跳出卡片，可以直接打勾；日曆、買東西、收藏、我的會打開那一頁。要找以前記的，在待辦網頁上面搜尋，或在聊天室打「找」加關鍵字。</p></div>' +
-        '<div class="card pad"><div class="sec">什麼時候會提醒</div><p class="say">有寫幾點、「幾小時後」、「前幾天」或「提醒我」，就會提醒；沒寫幾點的，在你設的提醒時間（' + remindAt() + '），到「我的」可以改。只寫日期的當成紀錄，不會提醒。四位數的時間（1100、1800）要放最前面或日期後面；今天已經過了的會排到明天，按「不用提醒」就變成補記。猜錯了，按「不用提醒」泡泡就取消。</p></div>' +
-        '<div class="card pad"><div class="sec">做完了、記錯了</div><p class="say">點圓圈就是完成，紀錄會留著，在待辦最下面的「已完成」，再點一次勾勾就會放回待辦。點內容可以修改，改好按右下角的黑色箭頭。在網頁裡把一筆往左滑，按「刪除」更快，5 秒內可以復原。</p></div>' +
-        '<div class="card pad"><div class="sec">旗幟、標籤、重複、附件</div><p class="say">點旗幟可以選紅、藍綠、綠，聊天室卡片上的旗幟也能點。點開一筆，右上角選標籤，裡面或「我的」的「管理標籤」可以改名、換顏色或刪除，改名會連舊的記事一起改。下面一排是日期和提醒、重複、附件、移到收藏、刪除，設定過的會有小黑點。設了重複，按完成後會自動排下一次。附件放照片和檔案，一個最大 10 MB，一筆最多 10 個。</p></div>' +
-        '<div class="card pad"><div class="sec">連結和備註</div><p class="say">貼上網址會存在「收藏」的「連結」，不算待辦。只傳網址時，按「寫備註」泡泡再打一句就補上；之後要改，在連結右邊點筆。幫連結加上期限，就會出現在待辦。</p></div>' +
-        '<div class="card pad"><div class="sec">誰看得到</div><p class="say">記事、資料和照片平常只有自己看得到。剛傳完按「設成共同」泡泡，或在編輯裡改成共同，兩個人才都看得到。想要一記就是共同的，到「我的」改「新記的預設」。買東西一直是共同的。</p></div>' +
-        '<div class="savebar"><button class="btn" id="back">返回</button></div>';
+        '<button class="wide" data-go="guide">想看詳細說明，打開教學手冊</button>' + BACK;
+    },
+
+    guide() {
+      const g = guideParts();
+      return '<div class="hero"><b class="t">教學手冊</b><div class="g-h">先會這三件事就夠了</div><div>其他的，需要時再點開看</div></div>' +
+        g.first.map((x, i) => '<section class="card pad"><h2 class="g-n"><i>' + (i + 1) + '</i>' + x[0] + '</h2><p class="say">' + x[1] + '</p>' + x[2] + '</section>').join('') +
+        g.more.map(m => '<div class="grp-t">' + m[0] + '</div><div class="card lst">' + m[1].map(x => {
+          const open = !!S.guide[x[0]];
+          return '<div class="g-s' + (open ? ' open' : '') + '"><button class="li-row" data-guide="' + x[0] + '" aria-expanded="' + open + '" aria-controls="g-' + x[0] + '"><span>' + x[1] + '</span>' + GDOWN + '</button>' +
+            '<div class="g-b" id="g-' + x[0] + '"><div>' + x[2] + '</div></div></div>';
+        }).join('') + '</div>').join('') +
+        '<button class="wide" data-go="help">看全部可以打的字</button>' + BACK;
     }
   };
+
+  /* ==========================================================
+   * 教學手冊的內容（我的 › 教學手冊）
+   * 只寫真的有的功能；例子都是編的，這個檔案是公開的，不能放真的記事。
+   * 改了功能或 隨手記.gs 的規則，這裡和上面的 HELP 要一起改。
+   * ========================================================== */
+  const BACK = '<div class="savebar"><button class="btn" id="back">返回</button></div>';
+  const GDOWN = '<svg class="g-a" aria-hidden="true" width="12" height="8" viewBox="0 0 10 7"><path d="M1 1.2L5 5.4L9 1.2" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const SUBS = ['help', 'guide'];                               // 「我的」裡面的下一層，沒有底部分頁，有返回
+
+  /** 手冊的小圖：用網頁自己的樣式畫，主題色和標籤顏色會跟著變，不用另外放圖片 */
+  const DEMO = {
+    chat: list => '<div class="g-c">' + list.join('') + '</div>',
+    me: t => '<span class="g-me">' + t + '</span>',
+    bot: (t, chips) => '<span class="g-bot">' + t + '</span>' + (chips ? '<span class="g-ch">' + chips.map(c => '<i>' + c + '</i>').join('') + '</span>' : ''),
+    row: (t, sub, tag, flag, on) => '<div class="g-r"><span class="tick' + (on ? ' on' : '') + '"><i>' + CHECK + '</i></span><span class="tx"><span' + (on ? ' class="struck"' : '') + '>' + t + '</span><small>' + sub + '</small></span>' +
+      (tag ? tagHtml(tag) : '') + (flag === undefined ? '' : FLAG(flag)) + '</div>',
+    card: (title, body, btns) => '<div class="g-card"><b>' + title + '</b>' + body + (btns ? '<div class="two">' + btns.map(b => '<span class="btn">' + b + '</span>').join('') + '</div>' : '') + '</div>'
+  };
+  const say = t => '<p class="say">' + t + '</p>';
+  const eg = list => list.map(h => '<div class="help"><code>' + h[0] + '</code><span>' + h[1] + '</span></div>').join('');
+  const tools = list => list.map(t => '<div class="g-t"><svg class="li-ic" viewBox="0 0 24 24" aria-hidden="true">' + ICON[t[0]][1] + '</svg><b>' + ICON[t[0]][0] + '</b><span>' + t[1] + '</span></div>').join('');
+
+  function guideParts() {
+    const D = DEMO, T = tones(), at6 = label(today() + ' 18:00');      // 例子用今天的日期
+    return {
+      first: [
+        ['想到就傳', '照平常傳 LINE 的樣子打，不用選功能，也不用打開網頁。看到「記好了」就是存好了。',
+          D.chat([D.me('修浴室燈'), D.bot('記好了')])],
+        ['要提醒，就寫幾點', '寫了時間就會提醒你，不用另外設定。',
+          D.chat([D.me('1800 領蛋糕'), D.bot(at6 + ' 提醒你：領蛋糕', ['不用提醒', '改提醒'])])],
+        ['要看、要找，回聊天室', '按「待辦」泡泡，或打「待辦」，會跳出卡片。做完就點圓圈。找以前的，打「找」加一個空格，再加關鍵字。',
+          D.chat([D.me('待辦')]) + D.card('待辦', D.row('領蛋糕', at6 + '・今天', '家庭', '') + D.row('修浴室燈', '沒有期限', '', '')) + D.chat([D.me('找 蛋糕')])]
+      ],
+      more: [
+        ['每天會用到', [
+          ['when', '什麼寫法會提醒', eg([['1100 訂便當', '11:00 提醒'], ['明天下午3點 打電話', '明天 15:00 提醒'], ['2小時後 收衣服', '2 小時後提醒'], ['交報告 12/31 前3天', '12/28 提醒'], ['12/14 12345678', '只當紀錄，不提醒']]) +
+            say('四位數的時間要放最前面，或接在日期後面。只寫幾點、今天又已經過了，會排到明天。') +
+            say('只有日期的，會當成那天的紀錄。想要提醒，就加上幾點、「前3天」，或在前面寫「提醒我」。沒寫幾點的，在' + remindAt() + '提醒，可以到「我的」改。') +
+            say('機器人猜錯了，按「不用提醒」或「改提醒」泡泡。')],
+          ['late', '提醒會準時嗎', D.card('記得這件事', D.row('領蛋糕', at6 + '・時間到了', '', ''), ['明天再提醒', '看待辦']) +
+            say('機器人每 5 分鐘檢查一次，所以可能晚幾分鐘。要趕車、關火這種一分鐘都不能晚的，請用手機鬧鐘。') +
+            say('提醒就是一則 LINE 訊息。手機靜音，或這個聊天室關了通知，就不會響。') +
+            say('時間過了還沒打勾，接下來 3 天每天會再提醒一次，之後每 7 天一次。不想再收到，就打勾或刪除。')],
+          ['done', '做完、改內容、刪除', D.card('', D.row('修浴室燈', '沒有期限', '', undefined, true)) +
+            say('<b>做完：</b>點圓圈。紀錄會留在待辦網頁最下面的「已完成」，再點一次勾勾就放回待辦。') +
+            say('<b>改內容：</b>點那一筆的文字，改好按右下角的黑色箭頭。') +
+            '<div class="g-sw"><div class="g-r"><span class="tick"><i></i></span><span class="tx"><span>舊的事</span><small>沒有期限</small></span></div><em>刪除</em></div>' +
+            say('<b>刪除：</b>在網頁裡把那一筆往左滑，按「刪除」。5 秒內可以按「復原」，過了就找不回來。')],
+          ['find', '找以前記的', eg([['找 5678', '號碼的其中幾碼'], ['找 12/14', '那一天的紀錄'], ['找 冷氣 電話', '兩個詞都要有']]) +
+            say('待辦網頁最上面也能搜尋，待辦、已完成、資料、連結和照片的說明會一起找。')],
+          ['own', '個人和共同', say('平常記的只有自己看得到。買東西的清單一直是兩個人共用。') +
+            D.chat([D.me('週六大掃除'), D.bot('記好了', ['設成共同'])]) +
+            say('剛傳完，按「設成共同」泡泡；之後要改，點開那一筆，按右下角的「個人」。改成共同後，兩個人都看得到、都能改，也都會收到提醒。') +
+            say('想要一記下來就是共同的，到「我的」改「新記的預設」。')]
+        ]],
+        ['想存東西', [
+          ['pic', '照片，和下載回手機', D.chat([D.me('（照片）'), D.bot('照片記好了。接著打一句，就是它的說明'), D.me('冷氣保固卡')]) +
+            say('3 分鐘內打的下一句，會變成照片的說明，之後就找得到。') +
+            say('<b>下載：</b>收藏 › 照片，點一張，按「下載」。iPhone 選「儲存影像」；有些手機會改用瀏覽器打開，再按「下載到手機」。') +
+            say('聊天室只存文字和照片，影片、語音和檔案不會存。檔案請加在附件。')],
+          ['link', '連結和備註', D.chat([D.me('https://example.com'), D.bot('記好了', ['寫備註', '設成共同']), D.me('想買的書櫃')]) +
+            say('網址會放在「收藏」的「連結」，不算待辦。按「寫備註」，下一句就是它的備註。') +
+            say('之後要補或改，按連結右邊的筆。幫它加上日期，就會出現在待辦。')],
+          ['doc', '一次貼很多字', say('一次貼好幾行，或超過 100 個字，會存成一篇「資料」，在「收藏」裡看，打「資料」也可以。資料不會提醒。') +
+            say('每一行開頭都是日期的，會自動一行記一筆。')],
+          ['buy', '買東西', D.chat([D.me('買 濕紙巾 牛奶*4')]) + D.card('要買的東西', D.row('濕紙巾', '家人加的') + D.row('牛奶 × 4', '家人加的')) +
+            say('用空格分開，一次可以加好幾樣。買到了就點圓圈，另一個人也會看到。')]
+        ]],
+        ['想整理時', [
+          ['tag', '標籤和旗幟', D.chat([D.me('#家庭 1/1 遛狗')]) + D.card('', D.row('遛狗', '1/1（五）', '家庭', 'red')) +
+            say('<b>標籤：</b>打 # 加名稱，前後用空格隔開；也可以點開一筆，在右上角選。待辦網頁上面可以只看一種標籤。') +
+            say('<b>改顏色、改名：</b>到「我的」的「管理標籤」。改名會連舊的一起改。') +
+            say('<b>旗幟：</b>點旗子選紅、藍綠或綠。三種顏色代表什麼，自己決定就好。')],
+          ['cal', '日曆的星星', '<div class="g-st">' + ['1 件', '2 件', '3 件', '4 件以上'].map((t, i) => '<span>' + starSvg(30, i + 1, T[i + 1], T[i + 1], 1.8) + t + '</span>').join('') + '<span>' + starSvg(30, 1, '#fff', LATE, 4) + '過期</span></div>' +
+            say('星星的角越多，那天的事越多。點日期，下面會列出那天要做的。')],
+          ['edit', '編輯畫面的圖示', tools([['clock', '選日期、幾點、多久前提醒'], ['rep', '每天、每週、每月。做完會自動排下一次'], ['attach', '照片或檔案，一個最大 10 MB，最多 10 個'], ['keep', '存成資料，不再是待辦'], ['del', '會再問一次才刪']]) +
+            say('圖示變黑、多一個小點，代表已經設定了。「新增子任務」可以把一件事拆成幾步。')]
+        ]],
+        ['遇到狀況', [
+          ['gone', '下面的泡泡不見了', say('這是 LINE 的設計：泡泡只跟著最新一則回覆，再傳訊息就會收起來。打「待辦」，泡泡就回來了。')],
+          ['miss', '不確定有沒有記到', say('打「待辦」，卡片下面會寫「你今天記了幾筆」。傳了卻沒有任何回覆，就再傳一次。')],
+          ['pass', '密碼可以記嗎', say('請不要。看起來像密碼的句子，機器人不會存，也會請你把那則訊息收回。')]
+        ]]
+      ]
+    };
+  }
 
   /** 待辦頁下半部。打字搜尋時只重畫這一塊，鍵盤才不會收起來 */
   function foundHtml() {
@@ -855,9 +950,9 @@
       placePills();
       if ($('.bl-f', app)) $('.bl-f', app).scrollLeft = left;
     }
-    const tab = S.page === 'help' ? 'me' : S.page;
+    const tab = SUBS.includes(S.page) ? 'me' : S.page;
     $$('.tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-    $('.tabbar').hidden = S.page === 'help';
+    $('.tabbar').hidden = SUBS.includes(S.page);
     $('.tabbar .line').style.transform = 'translateX(' + TABS.indexOf(tab) * 100 + '%)';   // 短線滑過去，速度寫在 style.css
     $('#add').hidden = !(S.page === 'list' || S.page === 'buy');
     $('#add').setAttribute('aria-label', S.page === 'buy' ? '加要買的東西' : '記一筆');
@@ -868,12 +963,12 @@
     S.page = page;
     S.whoOpen = false;
     // 用 replaceState，不新增瀏覽紀錄；登入完成前不能改網址，會洗掉 LINE 放在 # 後面的登入資料
-    if (S.ready) history.replaceState(null, '', location.pathname + '?p=' + page.replace('help', 'me'));
+    if (S.ready) history.replaceState(null, '', location.pathname + '?p=' + (page === 'help' ? 'me' : page));
     draw();
     SC.scrollTop = 0;
     if (page !== from) rollNums();
     if (page === 'cal' && page !== from) play($('.cal', app), 'stars');
-    if (page !== from) play(app, page === 'help' ? 'in-r' : from === 'help' ? 'in-l' : side(TABS, from, page));
+    if (page !== from) play(app, SUBS.includes(page) ? 'in-r' : SUBS.includes(from) ? 'in-l' : side(TABS, from, page));
     if (S.ready && Date.now() - S.fetched > 60000) refresh().then(draw).catch(() => {});   // 超過 1 分鐘就在背景更新
   }
 
@@ -892,6 +987,12 @@
     const d = b.dataset, find = id => S.notes.find(n => n.id === id);
     if (d.del) { swEl = null; return drop(d.del); }
     if (d.tab) return go(d.tab);
+    if (d.go) return go(d.go);
+    if (d.guide) {                                              // 手冊的段落：原地展開，不重畫，才看得到滑開
+      const open = S.guide[d.guide] = !S.guide[d.guide];
+      b.setAttribute('aria-expanded', open);
+      return void b.parentNode.classList.toggle('open', open);
+    }
     if (d.done) { b.classList.add('on'); b.closest('.row').classList.add('go'); return void setTimeout(() => finish(d.done), 220); }   // 先看到打勾再收起來
     if (d.undo) { b.classList.remove('on'); return void setTimeout(() => restore(d.undo), 180); }   // 先看到勾勾拿掉
     if (d.flag) {
@@ -927,7 +1028,6 @@
     if (b.id === 'who') { S.whoOpen = !S.whoOpen; if (!S.whoOpen) return drawClosing(); draw(); return $('.pop', app).classList.add('open'); }
     if (b.id === 'showDone') return toggleDone();
     if (b.id === 'morePics') { S.pics += 27; return draw(); }
-    if (b.id === 'help') return go('help');
     if (b.id === 'back') return go('me');
     if (b.id === 'add') return openEdit(S.page === 'buy' ? { kind: '買', text: '' } : { kind: '記事', text: '' });
   }
@@ -1483,7 +1583,7 @@
     if (HALF) S.editId = param('id');
     else {
       const p = param('p');
-      if (p === 'photo') { S.page = 'keep'; S.keep = '照片'; } else if (['list', 'cal', 'buy', 'keep', 'me'].includes(p)) S.page = p;
+      if (p === 'photo') { S.page = 'keep'; S.keep = '照片'; } else if (TABS.concat('guide').includes(p)) S.page = p;
       document.addEventListener('click', e => { if (!e.target.closest('.mask, .viewer, .toast, .fpop, .fhit')) onTap(e); });
       bindSwipe();
       app.addEventListener('input', e => { if (e.target.id === 'word') { S.word = e.target.value; $('#found').innerHTML = foundHtml(); } });
