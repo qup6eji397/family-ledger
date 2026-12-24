@@ -9,10 +9,10 @@
   <!-- 先建立連線，等一下送出請求時少等一段 -->
   <link rel="preconnect" href="https://script.google.com" crossorigin>
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
   <!-- LINE 官方的 LIFF SDK -->
   <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-  <script src="config.js?v=4"></script>
+  <script src="config.js?v=5"></script>
   <!-- 數字和英文用 Poppins，中文用手機內建字型 -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
 </head>
@@ -21,12 +21,13 @@
   <!-- ＋：待辦頁記一筆、買東西頁加東西，其他頁不顯示 -->
   <button id="add" class="add" aria-label="記一筆" hidden><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M10 3V17M3 10H17" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg></button>
   <nav class="tabbar">
+    <i class="line" aria-hidden="true"></i>
     <button data-tab="list">待辦</button>
     <button data-tab="cal">日曆</button>
     <button data-tab="buy">買東西</button>
     <button data-tab="keep">收藏</button>
     <button data-tab="me">我的</button>
   </nav>
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

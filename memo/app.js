@@ -32,6 +32,7 @@
   const TAGS = ['工作', '家庭', '學習'];                          // 一定會出現的標籤；聊天室打 #其他字 的會自動加在後面
   const THEMES = { '灰綠': '#a9bdb1', '霧粉': '#d9bcb8', '萊姆': '#d9f55b' };   // 要和 隨手記.gs 的 THEMES 一樣
   const RULES = ['', '當天', '1天前', '3天前', '7天前'];           // 提醒選項，存進試算表的寫法
+  const KEEPS = ['資料', '連結', '照片'];                        // 收藏頁的分類，照這個順序排
   const GROUPS = ['過期', '有期限', '沒有期限', '紀錄'];
   const WEEK = '日一二三四五六';
   const INK = '#141414', LATE = '#a3201a';
@@ -55,7 +56,7 @@
     ['一次貼好幾行', '存成一篇資料'],
     ['傳照片，再打一句', '那一句是照片的說明'],
     ['找 5678', '找內容、號碼或日期'],
-    ['待辦', '看最急的 4 件']
+    ['待辦', '跳出卡片，可以直接打勾']
   ];
 
   /* ==========================================================
@@ -237,9 +238,10 @@
   }
   /** 先改畫面，再送出；失敗就改回原本的樣子 */
   async function change(id, after, name, params) {
-    const before = S.notes.find(n => n.id === id);
+    const before = S.notes.find(n => n.id === id), was = heroNums();
     patch(id, after);
-    draw();
+    glide('#app .row', rowKey, draw);                           // 少一列或多一列時，其他列平順補位
+    rollNums(was);
     S.busy = (S.busy || 0) + 1;
     try {
       const got = await api(name, params);
@@ -277,6 +279,7 @@
   const DOWN = '<svg aria-hidden="true" width="12" height="8" viewBox="0 0 12 8"><path d="M1.5 1.5L6 6L10.5 1.5" fill="none" stroke="#9a9a9a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const CROSS = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M3 3L13 13M13 3L3 13" fill="none" stroke="#141414" stroke-width="1.7" stroke-linecap="round"/></svg>';
   const firstLine = n => n.text.split('\n')[0];
+  const num = k => '<span class="n" data-n="' + k + '">' + k + '</span>';   // 會跳動的數字，見 rollNums()
 
   function rowHtml(n) {
     return '<div class="row"><button class="tick" data-done="' + n.id + '" aria-label="完成"><i>' + CHECK + '</i></button>' +
@@ -322,7 +325,7 @@
         '<svg aria-hidden="true" width="10" height="7" viewBox="0 0 10 7"><path d="M1 1.2L5 5.4L9 1.2" fill="none" stroke="#141414" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
         (S.whoOpen ? '<div class="pop">' + ['全部', '個人', '共同'].map(t => '<button data-who="' + t + '"' + (t === S.who ? ' class="on"' : '') + '><span>' + t + '</span><span>' +
           all.filter(n => t === '全部' || n.shared === (t === '共同')).length + ' 件</span></button>').join('') + '</div>' : '') +
-        '<b class="t">還沒完成</b><div class="num">' + show.length + ' <small>件</small></div><div class="two"><span>7 天內到期 <b>' + soon + '</b></span><span>今天記了 <b>' + added + '</b> 筆</span></div></div>' +
+        '<b class="t">還沒完成</b><div class="num">' + num(show.length) + ' <small>件</small></div><div class="two"><span>7 天內到期 <b>' + num(soon) + '</b></span><span>今天記了 <b>' + num(added) + '</b> 筆</span></div></div>' +
         '<label class="search"><span class="sr">找紀錄</span><input class="tin search" id="word" type="search" enterkeyhint="search" placeholder="找內容、號碼或日期" value="' + esc(S.word) + '"></label>' +
         filterBar('tag', ['全部'].concat(allTags()), S.tag) + '<div id="found">' + foundHtml() + '</div>';
     },
@@ -333,7 +336,7 @@
       return '<section class="card" style="padding:8px 10px 14px">' + calHtml(S.month, S.day) + '<div class="keys">' +
         ['1 件', '2 件', '3 件', '4 件以上'].map((t, i) => '<span>' + starSvg(20, i + 1, TONE[i + 1], TONE[i + 1], 1.8) + t + '</span>').join('') +
         '<span>' + starSvg(20, 1, '#fff', LATE, 4) + '過期</span></div></section>' +
-        '<section class="card"><h2 class="gh"><span>' + label(S.day) + (S.day === today() ? ' 今天' : '') + '</span><span>' + rows.length + ' 件</span></h2>' +
+        '<section class="card" id="dayList"><h2 class="gh"><span>' + label(S.day) + (S.day === today() ? ' 今天' : '') + '</span><span>' + rows.length + ' 件</span></h2>' +
         (rows.map(rowHtml).join('') || '<p class="none l">這天沒有還沒完成的事</p>') + '</section>';
     },
 
@@ -341,7 +344,7 @@
       const buys = S.notes.filter(n => n.kind === '買');
       const left = buys.filter(isOpen), got = buys.filter(n => n.status === '已完成' && n.doneAt.slice(0, 10) === today());
       // 今天買到的留在下面，按錯可以再點一次改回來
-      return '<div class="hero"><b class="t">要買的東西</b><div class="num">' + left.length + ' <small>樣</small></div><div>兩個人看到同一份</div></div>' +
+      return '<div class="hero"><b class="t">要買的東西</b><div class="num">' + num(left.length) + ' <small>樣</small></div><div>兩個人看到同一份</div></div>' +
         '<section class="card" style="padding:2px 16px">' + (left.concat(got).map((n, i) => {
           const ok = !isOpen(n);
           return '<div class="row' + (i ? '' : ' first') + '"><button class="tick' + (ok ? ' on' : '') + '" data-' + (ok ? 'undo' : 'done') + '="' + n.id + '" aria-label="' + (ok ? '還沒買到' : '買到了') + '"><i>' + CHECK + '</i></button>' +
@@ -350,7 +353,7 @@
     },
 
     keep() {
-      return filterBar('keep', ['資料', '連結', '照片'], S.keep) + '<div id="kept">' + ({ '資料': docsHtml, '連結': linksHtml, '照片': photosHtml }[S.keep])() + '</div>';
+      return filterBar('keep', KEEPS, S.keep) + '<div id="kept">' + ({ '資料': docsHtml, '連結': linksHtml, '照片': photosHtml }[S.keep])() + '</div>';
     },
 
     me() {
@@ -368,7 +371,7 @@
     help() {
       return '<div class="card pad"><div class="sec">在聊天室直接打字</div><p class="say" style="margin:0 0 6px;font-size:13px">照自己的話打就好，不用先選功能</p>' +
         HELP.map(h => '<div class="help"><code>' + esc(h[0]) + '</code><span>' + esc(h[1]) + '</span></div>').join('') + '</div>' +
-        '<div class="card pad"><div class="sec">下面的泡泡</div><p class="say">待辦、日曆、買東西、收藏、我的，按了直接打開那一頁。要找以前記的，在待辦上面搜尋，或在聊天室打「找」加關鍵字。</p></div>' +
+        '<div class="card pad"><div class="sec">下面的泡泡</div><p class="say">按「待辦」會在聊天室跳出卡片，可以直接打勾；日曆、買東西、收藏、我的會打開那一頁。要找以前記的，在待辦網頁上面搜尋，或在聊天室打「找」加關鍵字。</p></div>' +
         '<div class="card pad"><div class="sec">什麼時候會提醒</div><p class="say">有寫幾點、「幾小時後」、「前幾天」或「提醒我」，就會提醒；沒寫幾點的在早上 8 點。只寫日期的當成紀錄，不會提醒。猜錯了，按「不用提醒」泡泡就取消。</p></div>' +
         '<div class="card pad"><div class="sec">做完了、記錯了</div><p class="say">點圓圈就是完成，紀錄會留著，在待辦最下面「看已完成」可以還原。點內容可以改字、期限、提醒和標籤，也可以刪除。</p></div>' +
         '<div class="card pad"><div class="sec">誰看得到</div><p class="say">記事、資料和照片平常只有自己看得到。剛傳完按「設成共同」泡泡，或在編輯裡改成共同，兩個人才都看得到。買東西一直是共同的。</p></div>' +
@@ -511,15 +514,93 @@
    * ========================================================== */
   /**
    * 切換動畫，樣子和家庭記帳一樣（動畫本身寫在 style.css）：
-   *   in-f 淡入：換分頁　in-r 從右邊滑入：往裡一層、下個月　in-l 從左邊滑回：返回、上個月　fade-in：只換篩選結果
+   *   in-r 從右邊滑入：右邊的分頁或選項、往裡一層、下個月　in-l 從左邊滑入：左邊的分頁或選項、返回、上個月
+   *   in-f 往上浮出：只換內容、沒有左右之分　fade-in：小選單、第一次載入
    * 只在使用者按了東西時播放；背景更新資料只呼叫 draw()，畫面不會自己動
    */
   function play(el, name) {
     if (!el) return;
-    el.classList.remove('in-r', 'in-l', 'in-f', 'fade-in');
+    el.classList.remove('in-r', 'in-l', 'in-f', 'fade-in', 'stars');
     void el.offsetWidth;                                        // 強制重新計算，同一個動畫才能重播
     el.classList.add(name);
   }
+  /**
+   * 會滑動的黑色方塊（標籤篩選、收藏分類、日曆選到的日期）。
+   * 每次都整頁重畫，舊的方塊會不見，所以做法是：重畫前用 pillAt() 記住舊位置，重畫後用 movePill() 從那裡滑到新位置
+   */
+  const MOTION = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;   // 手機開了「減少動態效果」就不滑
+  const SLIDE = { duration: 340, easing: 'cubic-bezier(.34, 1.25, .5, 1)' };       // 稍微回彈，和編輯畫面的黑色滑塊同一種感覺
+  function placePills() {
+    $$('.bl-f, .cal:not(.pick)', app).forEach(box => {
+      const on = $('button.on', box);
+      if (!on) return;                                          // 選到的日期不在這個月
+      const i = document.createElement('i');
+      i.className = 'pill' + (on.classList.contains('has') ? ' star' : '');   // 有星星的日子：方塊滑到就消失，換成星星
+      i.style.cssText = 'left:' + on.offsetLeft + 'px;top:' + on.offsetTop + 'px;width:' + on.offsetWidth + 'px;height:' + on.offsetHeight + 'px';
+      box.prepend(i);
+    });
+  }
+  function pillAt() {
+    const i = $('.pill', app);
+    return i && { x: i.offsetLeft, y: i.offsetTop, w: i.offsetWidth };
+  }
+  function movePill(was) {
+    const i = $('.pill', app);
+    if (!was || !i || !MOTION || !i.animate) return;
+    const on = $('button.on', i.parentNode), star = i.classList.contains('star');
+    const from = { transform: 'translate(' + (was.x - i.offsetLeft) + 'px,' + (was.y - i.offsetTop) + 'px)', width: was.w + 'px' };
+    const to = { transform: 'translate(0px,0px)', width: i.offsetWidth + 'px' };
+    if (star) { from.opacity = 1; to.opacity = 0; $('svg', on).animate([{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], SLIDE); }
+    i.animate([from, to], SLIDE);
+    // 字跟著方塊慢慢變白，方塊還沒到之前才看得到字
+    ($('b', on) || on).animate([{ color: INK }, { color: '#fff' }], { duration: 220 });
+  }
+  /** 主題色卡片上的數字往上跳，算法和家庭記帳相同。from 是舊的數字；沒有舊的就從 0 開始 */
+  const heroNums = () => $$('.hero .n', app).map(el => Number(el.dataset.n));
+  function rollNums(from) {
+    if (!MOTION) return;
+    $$('.hero .n', app).forEach((el, i) => {
+      const a = from && from[i] !== undefined ? from[i] : 0, z = Number(el.dataset.n), t0 = performance.now();
+      if (a === z) return;
+      el.textContent = a;
+      const step = t => {
+        const p = Math.min(Math.max(t - t0, 0) / 700, 1);
+        el.textContent = Math.round(a + (z - a) * (1 - Math.pow(1 - p, 3)));   // 先快後慢
+        if (p < 1 && el.isConnected) requestAnimationFrame(step);              // 畫面重畫過，舊的就停掉
+      };
+      requestAnimationFrame(step);
+    });
+  }
+  /**
+   * 重畫後，還在的那幾列從舊位置平順移到新位置，不會突然跳。
+   * paint 是真正重畫的函式；key 用來認出重畫前後的同一列
+   */
+  function glide(sel, key, paint) {
+    const was = {};
+    $$(sel).forEach(el => { was[key(el)] = el.getBoundingClientRect().top; });
+    paint();
+    if (!MOTION) return;
+    $$(sel).forEach(el => {
+      const dy = was[key(el)] - el.getBoundingClientRect().top;                // 新出現的列算出來是 NaN，不用動
+      if (dy && el.animate) el.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'translateY(0px)' }], { duration: 300, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+    });
+  }
+  const rowKey = el => ($('[data-edit]', el) || { dataset: {} }).dataset.edit || el.textContent;
+  /** 收起「全部／個人／共同」選單：重畫後補一個舊選單，讓它淡出 */
+  function drawClosing() {
+    const old = $('.pop', app);
+    draw();
+    if (!old || !MOTION || !$('.hero', app)) return;
+    old.classList.add('bye');
+    old.classList.remove('open');
+    $('.hero', app).appendChild(old);
+    setTimeout(() => old.remove(), 180);
+  }
+
+  /** 新選的在舊的右邊就從右邊滑入，在左邊就從左邊 */
+  const side = (list, from, to) => (list.indexOf(to) < list.indexOf(from) ? 'in-l' : 'in-r');
+  const TABS = ['list', 'cal', 'buy', 'keep', 'me'];
+
   /** 底部的「返回」移到頁面外面。留在 #app 裡，滑動時手機會把它算在頁面裡，按鈕會跟著跳 */
   function placeBar() {
     $$('body > .savebar').forEach(b => b.remove());
@@ -531,12 +612,18 @@
     if (HALF || !S.notes) return;
     document.documentElement.style.setProperty('--accent', accent());
     const typing = document.activeElement && document.activeElement.id === 'word';
+    const bar = $('.bl-f', app), left = bar ? bar.scrollLeft : 0;   // 標籤很多時，重畫後要停在原本捲到的地方
     if (typing) $('#found').innerHTML = foundHtml();            // 正在打字：只換下面的結果
     else app.innerHTML = PAGES[S.page]();
     placeBar();
+    if (!typing) {
+      placePills();
+      if ($('.bl-f', app)) $('.bl-f', app).scrollLeft = left;
+    }
     const tab = S.page === 'help' ? 'me' : S.page;
     $$('.tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     $('.tabbar').hidden = S.page === 'help';
+    $('.tabbar .line').style.transform = 'translateX(' + TABS.indexOf(tab) * 100 + '%)';   // 短線滑過去，速度寫在 style.css
     $('#add').hidden = !(S.page === 'list' || S.page === 'buy');
     $('#add').setAttribute('aria-label', S.page === 'buy' ? '加要買的東西' : '記一筆');
     if (S.page === 'keep' && S.keep === '照片') loadThumbs();
@@ -549,14 +636,16 @@
     if (S.ready) history.replaceState(null, '', location.pathname + '?p=' + page.replace('help', 'me'));
     draw();
     SC.scrollTop = 0;
-    if (page !== from) play(app, page === 'help' ? 'in-r' : from === 'help' ? 'in-l' : 'in-f');
+    if (page !== from) rollNums();
+    if (page === 'cal' && page !== from) play($('.cal', app), 'stars');
+    if (page !== from) play(app, page === 'help' ? 'in-r' : from === 'help' ? 'in-l' : side(TABS, from, page));
     if (S.ready && Date.now() - S.fetched > 60000) refresh().then(draw).catch(() => {});   // 超過 1 分鐘就在背景更新
   }
 
   /** 所有點擊集中在這裡處理：看被點的東西帶著哪個 data- 屬性 */
   function onTap(e) {
     const b = e.target.closest('button');
-    if (S.whoOpen && !(b && (b.id === 'who' || b.dataset.who))) { S.whoOpen = false; draw(); if (!b) return; }
+    if (S.whoOpen && !(b && (b.id === 'who' || b.dataset.who))) { S.whoOpen = false; drawClosing(); if (!b) return; }
     if (!b) return;
     const d = b.dataset, find = id => S.notes.find(n => n.id === id);
     if (d.tab) return go(d.tab);
@@ -564,15 +653,28 @@
     if (d.undo) return restore(d.undo);
     if (d.edit) return find(d.edit) && openEdit(find(d.edit));
     if (d.pic) return viewPhoto(d.pic);
-    if (d.who) { S.who = d.who; S.whoOpen = false; draw(); return play($('#found'), 'fade-in'); }
-    if (d.tag) { S.tag = d.tag; draw(); return play($('#found'), 'fade-in'); }
-    if (d.keep) { S.keep = d.keep; draw(); return play($('#kept'), 'in-f'); }
+    if (d.who) { const was = heroNums(); S.who = d.who; S.whoOpen = false; drawClosing(); rollNums(was); return play($('#found'), 'in-f'); }
+    if (d.tag || d.keep) {
+      const was = pillAt(), old = d.tag ? S.tag : S.keep, to = d.tag || d.keep;
+      if (old === to) return;                                   // 按同一個就不用動
+      if (d.tag) S.tag = to; else S.keep = to;
+      draw();
+      movePill(was);
+      return play($(d.tag ? '#found' : '#kept'), side(d.tag ? ['全部'].concat(allTags()) : KEEPS, old, to));
+    }
     if (d.doc) { S.openDocs[d.doc] = !S.openDocs[d.doc]; return draw(); }
-    if (d.day) { S.day = d.day; return draw(); }
-    if (d.month) { S.month = monthAdd(S.month, Number(d.month)); draw(); return play($('.cal', app), d.month > 0 ? 'in-r' : 'in-l'); }
+    if (d.day) {
+      const was = pillAt(), old = S.day;
+      if (old === d.day) return;
+      S.day = d.day;
+      draw();
+      movePill(was);
+      return play($('#dayList'), old < d.day ? 'in-r' : 'in-l');
+    }
+    if (d.month) { S.month = monthAdd(S.month, Number(d.month)); draw(); play($('.cal', app), d.month > 0 ? 'in-r' : 'in-l'); return $('.cal', app).classList.add('stars'); }
     if (d.url) return liff.openWindow({ url: d.url, external: false });
     if (d.theme) return setTheme(d.theme);
-    if (b.id === 'who') { S.whoOpen = !S.whoOpen; draw(); return play($('.pop'), 'fade-in'); }
+    if (b.id === 'who') { S.whoOpen = !S.whoOpen; if (!S.whoOpen) return drawClosing(); draw(); return $('.pop', app).classList.add('open'); }
     if (b.id === 'showDone') { S.showDone = !S.showDone; return draw(); }
     if (b.id === 'morePics') { S.pics += 27; return draw(); }
     if (b.id === 'help') return go('help');
@@ -679,7 +781,7 @@
       b.setAttribute('aria-checked', E[d.seg]);
       return;
     } else return;
-    drawRows();
+    glide('#rows > .frow', el => $('span', el).textContent, drawRows);   // 打開或收起選項時，下面幾列平順移開
     if (E.acc && E.acc !== acc) play($('#rows .opts'), 'in-f');
     if (E.cal && E.cal !== cal) play(cal ? $('#rows .cal') : $('#rows .pickbox'), !cal ? 'in-f' : E.cal > cal ? 'in-r' : 'in-l');
   }
@@ -802,7 +904,7 @@
 
     // (1) 先畫手機裡上次的資料
     const cached = loadCache();
-    let shown = cached && (HALF ? openById() : (draw(), true));
+    let shown = cached && (HALF ? openById() : (draw(), rollNums(), true));
     if (!shown) fail('載入中');
 
     // (2) 登入，再抓最新的
@@ -821,7 +923,7 @@
         if (!shown || (same && JSON.stringify(fresh) !== before)) { document.body.innerHTML = ''; openById(); }
       } else {
         draw();
-        if (!shown) play(app, 'fade-in');                       // 從「載入中」換成內容時淡入
+        if (!shown) { play(app, 'fade-in'); rollNums(); }                       // 從「載入中」換成內容時淡入
       }
       restoreDraft();
     } catch (e) {
