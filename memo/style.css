@@ -62,12 +62,10 @@ textarea.tin { resize: none; min-height: 44px; }
 .bl-f button.on { color: #fff; font-weight: 600; }
 /* 選到的黑色方塊。位置由 app.js 的 placePills() 放好，movePill() 負責滑動 */
 .pill { position: absolute; border-radius: 9px; background: var(--ink); }
-.cal .pill { border-radius: 12px; }
-.pill.star { opacity: 0; }
+.cal .pill { background: none; }   /* 日曆的是星星，畫在裡面的 svg */
 
 /* 一列記事：左邊圓圈、中間內容、右邊標籤和旗子 */
 .row { display: flex; align-items: center; gap: 2px; border-top: 1px solid var(--line); min-height: 58px; transition: opacity .25s; }
-.row.first { border-top: 0; }
 .row.go { opacity: .35; }
 .tick { width: 44px; height: 44px; flex: none; display: flex; align-items: center; justify-content: center; margin-left: -11px; }
 .tick i { width: 22px; height: 22px; border-radius: 50%; border: 1.6px solid #8a8a8a; background: #fff; display: flex; align-items: center; justify-content: center; }
@@ -86,6 +84,16 @@ textarea.tin { resize: none; min-height: 44px; }
 .link.s { font-size: 13px; color: var(--sub); }
 .wide { width: 100%; height: 46px; font-size: 14px; color: #555; }
 
+/* 左滑刪除：外框裁切，裡面那一列往左移，露出底下的紅色按鈕（數值和家庭記帳相同） */
+.swr { position: relative; overflow: hidden; border-top: 1px solid var(--line); touch-action: pan-y; }
+.swr.first { border-top: 0; }
+.swr > :first-child { position: relative; z-index: 1; background: #fff; transition: transform .28s var(--ease), opacity .25s; }
+.swr > .row { border-top: 0; }
+.sw-del { position: absolute; right: 0; top: 0; bottom: 0; width: 84px; background: #c0453d; color: #fff; font-weight: 600; visibility: hidden; }
+.swr.sw-on .sw-del, .swr.open .sw-del { visibility: visible; }   /* 平常藏起來，上下捲動時紅色才不會閃出來 */
+.swr.big { border-top: 0; border-radius: 16px; margin-bottom: 12px; }   /* 收藏的資料是整張卡片 */
+.swr.big > .card { margin-bottom: 0; }
+
 /* 日曆 */
 .calh { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; font-size: 17px; font-weight: 700; }
 .calh button { width: 44px; height: 40px; font-size: 22px; color: #444; }
@@ -93,14 +101,12 @@ textarea.tin { resize: none; min-height: 44px; }
 .cal > span { font-size: 12px; padding: 6px 0; color: var(--sub); }
 .cal > span.we { color: #8a6a66; }
 .cal button { height: 46px; margin: 1px; border-radius: 12px; position: relative; }
-.cal button svg { position: absolute; left: 50%; top: 50%; margin: -22px 0 0 -22px; }
+.cal svg { position: absolute; left: 50%; top: 50%; margin: -22px 0 0 -22px; }
 .cal button b { position: relative; font-weight: 400; }
 .cal button.has b, .cal button.on b { font-weight: 700; }
-.cal button.today { box-shadow: inset 0 0 0 1.5px #cfcfcf; }
 .cal button.late b { color: var(--late); }
-.cal button.on { box-shadow: none; }
 .cal button.on b { color: #fff; }
-.cal.pick button.on { background: var(--ink); }
+.cal.pick svg { margin: -20px 0 0 -20px; }
 .cal.pick button { height: 38px; }
 .pickbox { background: #f7f7f6; border-radius: 16px; padding: 8px 8px 12px; margin: 0 0 14px; }
 .keys { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--line); margin: 10px 6px 0; padding-top: 10px; font-size: 12px; color: var(--sub); }
@@ -214,5 +220,5 @@ body.half .toast { bottom: calc(80px + var(--safe)); }
 @keyframes fade { from { opacity: 0; } }
 @keyframes popIn { from { opacity: 0; transform: scale(.88) translateY(-8px); } }
 @keyframes star { from { opacity: 0; transform: scale(.2) rotate(-40deg); } }
-.cal.stars button svg { animation: star .45s var(--spring) .12s backwards; }   /* 換到日曆或換月份時，星星冒出來 */
+.cal.stars svg { animation: star .45s var(--spring) .12s backwards; }   /* 換到日曆或換月份時，星星冒出來 */
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

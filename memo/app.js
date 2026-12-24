@@ -73,6 +73,7 @@
     day: '', month: '',  // 日曆選到的日期、正在看的月份
     keep: '資料', openDocs: {}, pics: 27,
     thumbs: {},          // 縮圖，只留在記憶體，關掉網頁就沒了
+    gone: {},            // 左滑刪掉、還沒真的送出的：編號 → 原本那一筆
     ed: null             // 正在編輯的那一筆
   };
 
@@ -176,7 +177,8 @@
     let j;
     try {
       const res = await fetch(CFG.API_URL, {
-        method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        method: 'POST', keepalive: name === 'del',          // 刪除可能在關掉網頁的那一刻才送出，要讓它送完
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(Object.assign({ api: name, idToken: liff.getIDToken() }, params))
       });
       j = await res.json();
@@ -211,7 +213,7 @@
       const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
       if (!c || !c.me || !Array.isArray(c.notes)) return false;
       S.me = c.me;
-      S.notes = c.notes;
+      S.notes = c.notes.filter(n => !S.gone[n.id]);
       return true;
     } catch (e) { return false; }
   }
@@ -222,17 +224,17 @@
     const d = await api('all');
     if (seq !== S.seq) { if (!S.busy) return refresh(); return; }
     S.me = d.me;
-    S.notes = d.notes;
+    S.notes = d.notes.filter(n => !S.gone[n.id]);           // 正在等「復原」的那幾筆，試算表裡還在，先不要顯示
     S.fetched = Date.now();
     persist();
   }
 
-  /** 換掉或加入一筆，null 表示拿掉 */
-  function patch(id, note) {
+  /** 換掉或加入一筆，null 表示拿掉。at 是要插在第幾個，沒給就放最後 */
+  function patch(id, note, at) {
     S.seq++;
     const i = S.notes.findIndex(n => n.id === id);
     if (note && i >= 0) S.notes.splice(i, 1, note);
-    else if (note) S.notes.push(note);
+    else if (note) S.notes.splice(at === undefined ? S.notes.length : at, 0, note);
     else if (i >= 0) S.notes.splice(i, 1);
     persist();
   }
@@ -240,7 +242,7 @@
   async function change(id, after, name, params) {
     const before = S.notes.find(n => n.id === id), was = heroNums();
     patch(id, after);
-    glide('#app .row', rowKey, draw);                           // 少一列或多一列時，其他列平順補位
+    glide(ROWS, rowKey, draw);                           // 少一列或多一列時，其他列平順補位
     rollNums(was);
     S.busy = (S.busy || 0) + 1;
     try {
@@ -272,6 +274,120 @@
   }
 
   /* ==========================================================
+   * 左滑刪除
+   * 後台的刪除會清空內容，救不回來，所以先從畫面拿掉，等 5 秒的「復原」過了才真的送出。
+   * 等待中的編號也存在手機：萬一這時候網頁被關掉，下次打開會接著刪完
+   * ========================================================== */
+  const GONE_KEY = 'memo-gone', timers = {}, sending = {};
+  function keepGone() {
+    try { localStorage.setItem(GONE_KEY, JSON.stringify(Object.keys(S.gone))); } catch (e) { /* 不能用就算了 */ }
+  }
+  function loadGone() {
+    try { JSON.parse(localStorage.getItem(GONE_KEY) || '[]').forEach(id => { S.gone[id] = true; }); } catch (e) { /* 沒有就算了 */ }
+  }
+  /** 換掉一筆並重畫，其他列平順補位，數字跟著跳 */
+  function redraw(id, note, at) {
+    const was = heroNums();
+    patch(id, note, at);
+    glide(ROWS, rowKey, draw);
+    rollNums(was);
+  }
+  function drop(id) {
+    const at = S.notes.findIndex(x => x.id === id), n = S.notes[at];
+    if (!n) return;
+    S.gone[id] = n;
+    keepGone();
+    redraw(id, null);
+    timers[id] = setTimeout(() => sendDrop(id), 5300);
+    toast(n.shared || n.kind === '買' ? '刪掉了，對方也看不到了' : '刪掉了', { label: '復原', run() {
+      if (!S.gone[id] || sending[id]) return toast('來不及復原，已經刪掉了');
+      clearTimeout(timers[id]);
+      delete S.gone[id];
+      keepGone();
+      redraw(id, n, at);
+    } });
+  }
+  async function sendDrop(id) {
+    if (sending[id]) return;
+    clearTimeout(timers[id]);
+    sending[id] = true;
+    const n = S.gone[id];
+    let failed = '';
+    try { await api('del', { id: id }); } catch (e) { if (!/找不到/.test(e.message)) failed = e.message; }   // 找不到就是已經刪了
+    delete S.gone[id];
+    delete sending[id];
+    keepGone();
+    S.seq++;                                                    // 刪除前就在抓的資料是舊的，不能拿來用
+    if (!failed) return;
+    toast('沒有刪成功，' + failed);
+    if (n !== true) return redraw(id, n);
+    refresh().then(draw).catch(() => {});
+  }
+  /** 離開網頁或切到別的 App：不等了，馬上送出，「復原」也一起收掉 */
+  function flushDrops() {
+    const ids = Object.keys(S.gone);
+    if (!ids.length || !S.ready) return;
+    $$('.toast').forEach(t => { t.hidden = true; });
+    ids.forEach(sendDrop);
+  }
+
+  const SW_OPEN = -84;                                          // 打開時往左移多少，等於紅色按鈕的寬度
+  let swEl = null, swShut = 0;                                  // 現在打開的那一列（一次只開一列）；上次因為碰到別處而收回的時間
+  const swBody = el => el.firstElementChild;
+  function closeSwipe(el) {
+    if (!el) return;
+    if (swEl === el) swEl = null;
+    swBody(el).style.transition = swBody(el).style.transform = '';
+    el.classList.remove('open');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { if (!el.classList.contains('open')) el.classList.remove('sw-on'); }, 300);   // 收回去之後才藏紅色按鈕
+  }
+  /** 手指左右滑。只綁一次在 #app 上，重畫後也有效 */
+  function bindSwipe() {
+    const box = $('#app');
+    let el = null, x0 = 0, y0 = 0, base = 0, x = 0, mode = '';
+    box.addEventListener('touchstart', e => {
+      const t = e.touches[0];
+      el = e.touches.length === 1 ? e.target.closest('.swr') : null;
+      if (swEl && swEl !== el) { closeSwipe(swEl); swShut = Date.now(); }
+      if (!el || e.target.closest('.sw-del')) { el = null; return; }
+      x0 = t.clientX; y0 = t.clientY; mode = '';
+      base = x = el === swEl ? SW_OPEN : 0;
+    }, { passive: true });
+    box.addEventListener('touchmove', e => {
+      if (!el || mode === 'v') return;
+      const t = e.touches[0], mx = t.clientX - x0, my = t.clientY - y0;
+      if (!mode) {
+        // 先動超過 8px 才決定方向：明顯橫的才算左滑，其他都當成上下捲動；沒打開時往右滑不理，留給手機的返回手勢
+        if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my) * 1.2 && (mx < 0 || base)) mode = 'h';
+        else if (Math.abs(my) > 8 || mx > 8) mode = 'v';
+      }
+      if (mode !== 'h') return;
+      e.preventDefault();
+      clearTimeout(el._t);
+      el.classList.add('sw-on');                                // 確定是左滑才露出紅色按鈕，捲動時才不會閃
+      x = base + mx;
+      if (x > 0) x = x / 4;                                     // 往右拉、拉過頭都有阻力
+      if (x < SW_OPEN) x = SW_OPEN + (x - SW_OPEN) / 3;
+      swBody(el).style.transition = 'none';
+      swBody(el).style.transform = 'translateX(' + x + 'px)';
+    }, { passive: false });
+    const end = () => {
+      if (el && mode === 'h') {
+        if (x < SW_OPEN / 2) {
+          swBody(el).style.transition = '';
+          swBody(el).style.transform = 'translateX(' + SW_OPEN + 'px)';
+          el.classList.add('open');
+          swEl = el;
+        } else closeSwipe(el);
+      }
+      el = null;
+    };
+    box.addEventListener('touchend', end);
+    box.addEventListener('touchcancel', end);
+  }
+
+  /* ==========================================================
    * 畫面零件
    * ========================================================== */
   const CHECK = '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 6.3L5 8.7L9.5 3.6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -281,10 +397,14 @@
   const firstLine = n => n.text.split('\n')[0];
   const num = k => '<span class="n" data-n="' + k + '">' + k + '</span>';   // 會跳動的數字，見 rollNums()
 
+  /** 包成可以左滑刪除的一列。first 是卡片裡的第一列，上面不畫線 */
+  function swipeHtml(id, inner, cls) {
+    return '<div class="swr' + (cls ? ' ' + cls : '') + '">' + inner + '<button class="sw-del" data-del="' + id + '">刪除</button></div>';
+  }
   function rowHtml(n) {
-    return '<div class="row"><button class="tick" data-done="' + n.id + '" aria-label="完成"><i>' + CHECK + '</i></button>' +
+    return swipeHtml(n.id, '<div class="row"><button class="tick" data-done="' + n.id + '" aria-label="完成"><i>' + CHECK + '</i></button>' +
       '<button class="body" data-edit="' + n.id + '"><span class="tx"><span>' + esc(firstLine(n)) + '</span><small' + (isLate(n) ? ' class="late"' : '') + '>' + esc(whenText(n)) + '</small></span>' +
-      (n.tag ? '<span class="tag">' + esc(n.tag) + '</span>' : '') + FLAG(n.flag) + '</button></div>';
+      (n.tag ? '<span class="tag">' + esc(n.tag) + '</span>' : '') + FLAG(n.flag) + '</button></div>');
   }
   function filterBar(name, list, on) {
     return '<div class="bl-f">' + list.map(t => '<button data-' + name + '="' + esc(t) + '"' + (t === on ? ' class="on" aria-pressed="true"' : '') + '>' + esc(t) + '</button>').join('') + '</div>';
@@ -305,9 +425,14 @@
       const day = ym + '-' + String(d).padStart(2, '0'), on = day === chosen;
       const here = list.filter(n => dateOf(n).slice(0, 10) === day), k = Math.min(here.length, 4), late = here.some(isLate);
       const cls = [on ? 'on' : '', k ? 'has' : '', late ? 'late' : '', day === today() ? 'today' : ''].filter(Boolean).join(' ');
-      // 過期：紅框空心；選到的那天：整顆填滿、白字
-      const star = !k ? '' : on ? starSvg(44, k, late ? LATE : INK, late ? LATE : INK, 1.8) : late ? starSvg(44, k, '#fff', LATE, 1.8) : starSvg(44, k, TONE[k], TONE[k], 1.8);
-      out += '<button data-day="' + day + '" class="' + cls + '" aria-label="' + label(day) + (k ? '，' + here.length + ' 件' + (late ? '，已過期' : '') : '') + '">' + star + '<b>' + d + '</b></button>';
+      // 選到的那天：黑色星星（過期是紅色）、白字，沒有待辦也用 4 角星。滿頁的由 placePills() 畫，才能滑動；選日期的小月曆直接畫
+      // 沒選到的：過期是紅框空心；今天多一圈框，沒有待辦時是灰框的 4 角星
+      const isToday = day === today();
+      const star = on ? (pick ? starSvg(40, 1, INK, INK, 1.8) : '')
+        : late ? starSvg(44, k, '#fff', LATE, 1.8)
+          : k ? starSvg(44, k, TONE[k], isToday ? INK : TONE[k], 1.8)
+            : isToday ? starSvg(pick ? 40 : 44, 1, '#fff', '#bdbdbd', 1.8) : '';
+      out += '<button data-day="' + day + '" data-k="' + (k || 1) + '" class="' + cls + '" aria-label="' + label(day) + (k ? '，' + here.length + ' 件' + (late ? '，已過期' : '') : '') + '">' + star + '<b>' + d + '</b></button>';
     }
     return out + '</div>';
   }
@@ -347,8 +472,8 @@
       return '<div class="hero"><b class="t">要買的東西</b><div class="num">' + num(left.length) + ' <small>樣</small></div><div>兩個人看到同一份</div></div>' +
         '<section class="card" style="padding:2px 16px">' + (left.concat(got).map((n, i) => {
           const ok = !isOpen(n);
-          return '<div class="row' + (i ? '' : ' first') + '"><button class="tick' + (ok ? ' on' : '') + '" data-' + (ok ? 'undo' : 'done') + '="' + n.id + '" aria-label="' + (ok ? '還沒買到' : '買到了') + '"><i>' + CHECK + '</i></button>' +
-            '<button class="body" data-edit="' + n.id + '"><span class="tx"><span' + (ok ? ' class="struck"' : '') + '>' + esc(n.text) + '</span></span><small class="muted">' + esc(ok ? n.doneBy + '買到了' : n.by + '加的') + '</small></button></div>';
+          return swipeHtml(n.id, '<div class="row"><button class="tick' + (ok ? ' on' : '') + '" data-' + (ok ? 'undo' : 'done') + '="' + n.id + '" aria-label="' + (ok ? '還沒買到' : '買到了') + '"><i>' + CHECK + '</i></button>' +
+            '<button class="body" data-edit="' + n.id + '"><span class="tx"><span' + (ok ? ' class="struck"' : '') + '>' + esc(n.text) + '</span></span><small class="muted">' + esc(ok ? n.doneBy + '買到了' : n.by + '加的') + '</small></button></div>', i ? '' : 'first');
         }).join('') || '<p class="none">目前沒有要買的，按 ＋ 加進來</p>') + '</section>';
     },
 
@@ -373,7 +498,7 @@
         HELP.map(h => '<div class="help"><code>' + esc(h[0]) + '</code><span>' + esc(h[1]) + '</span></div>').join('') + '</div>' +
         '<div class="card pad"><div class="sec">下面的泡泡</div><p class="say">按「待辦」會在聊天室跳出卡片，可以直接打勾；日曆、買東西、收藏、我的會打開那一頁。要找以前記的，在待辦網頁上面搜尋，或在聊天室打「找」加關鍵字。</p></div>' +
         '<div class="card pad"><div class="sec">什麼時候會提醒</div><p class="say">有寫幾點、「幾小時後」、「前幾天」或「提醒我」，就會提醒；沒寫幾點的在早上 8 點。只寫日期的當成紀錄，不會提醒。猜錯了，按「不用提醒」泡泡就取消。</p></div>' +
-        '<div class="card pad"><div class="sec">做完了、記錯了</div><p class="say">點圓圈就是完成，紀錄會留著，在待辦最下面「看已完成」可以還原。點內容可以改字、期限、提醒和標籤，也可以刪除。</p></div>' +
+        '<div class="card pad"><div class="sec">做完了、記錯了</div><p class="say">點圓圈就是完成，紀錄會留著，在待辦最下面「看已完成」可以還原。點內容可以改字、期限、提醒和標籤，也可以刪除。在網頁裡把一筆往左滑，按「刪除」更快，5 秒內可以復原。</p></div>' +
         '<div class="card pad"><div class="sec">誰看得到</div><p class="say">記事、資料和照片平常只有自己看得到。剛傳完按「設成共同」泡泡，或在編輯裡改成共同，兩個人才都看得到。買東西一直是共同的。</p></div>' +
         '<div class="savebar"><button class="btn" id="back">返回</button></div>';
     }
@@ -397,8 +522,8 @@
     const show = S.showDone || (S.word.trim() && done.length);
     out += '<button class="wide" id="showDone">' + (show ? '收起已完成' : '看已完成') + '（' + done.length + '）</button>';
     if (show && done.length) {
-      out += '<section class="card" style="padding:2px 16px">' + done.map((n, i) => '<div class="row' + (i ? '' : ' first') + '" style="min-height:54px"><span class="tx"><span class="struck">' + esc(firstLine(n)) + '</span><small>' +
-        esc(label(n.doneAt.slice(0, 10)) + '・' + n.doneBy + (n.status === '不做了' ? ' 決定不做了' : ' 完成')) + '</small></span><button class="link" data-undo="' + n.id + '">還原</button></div>').join('') + '</section>';
+      out += '<section class="card" style="padding:2px 16px">' + done.map((n, i) => swipeHtml(n.id, '<div class="row" style="min-height:54px"><span class="tx"><span class="struck">' + esc(firstLine(n)) + '</span><small>' +
+        esc(label(n.doneAt.slice(0, 10)) + '・' + n.doneBy + (n.status === '不做了' ? ' 決定不做了' : ' 完成')) + '</small></span><button class="link" data-undo="' + n.id + '">還原</button></div>', i ? '' : 'first')).join('') + '</section>';
     }
     return out;
   }
@@ -409,9 +534,9 @@
       const lines = n.text.split('\n'), title = lines[0].slice(0, 60);
       const full = (lines[0].length > 60 ? n.text : lines.slice(1).join('\n')).trim();
       const cut = full.split('\n').slice(0, 2).join('\n').slice(0, 80), more = full !== cut, open = S.openDocs[n.id];
-      return '<article class="card pad doc"><div class="top"><h2>' + esc(title) + (lines[0].length > 60 ? '…' : '') + '</h2><span>' + (n.shared ? '共同・' : '') + label(n.at.slice(0, 10)) + '</span></div>' +
+      return swipeHtml(n.id, '<article class="card pad doc"><div class="top"><h2>' + esc(title) + (lines[0].length > 60 ? '…' : '') + '</h2><span>' + (n.shared ? '共同・' : '') + label(n.at.slice(0, 10)) + '</span></div>' +
         (full ? '<p>' + esc(open ? full : cut + (more ? '…' : '')) + '</p>' : '') +
-        '<div class="act">' + (more ? '<button class="link s" data-doc="' + n.id + '">' + (open ? '收起' : '看全部') + '</button>' : '<span></span>') + '<button class="link s" data-edit="' + n.id + '">編輯</button></div></article>';
+        '<div class="act">' + (more ? '<button class="link s" data-doc="' + n.id + '">' + (open ? '收起' : '看全部') + '</button>' : '<span></span>') + '<button class="link s" data-edit="' + n.id + '">編輯</button></div></article>', 'big');
     }).join('') || '<p class="none">還沒有資料。在聊天室一次貼好幾行文字，就會存在這裡。</p>';
   }
 
@@ -525,7 +650,7 @@
     el.classList.add(name);
   }
   /**
-   * 會滑動的黑色方塊（標籤篩選、收藏分類、日曆選到的日期）。
+   * 會滑動的黑色方塊（標籤篩選、收藏分類）和黑色星星（日曆選到的日期）。
    * 每次都整頁重畫，舊的方塊會不見，所以做法是：重畫前用 pillAt() 記住舊位置，重畫後用 movePill() 從那裡滑到新位置
    */
   const MOTION = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;   // 手機開了「減少動態效果」就不滑
@@ -535,7 +660,9 @@
       const on = $('button.on', box);
       if (!on) return;                                          // 選到的日期不在這個月
       const i = document.createElement('i');
-      i.className = 'pill' + (on.classList.contains('has') ? ' star' : '');   // 有星星的日子：方塊滑到就消失，換成星星
+      i.className = 'pill';
+      const c = on.classList.contains('late') ? LATE : INK;
+      if (on.dataset.day) i.innerHTML = starSvg(44, on.dataset.k, c, c, 1.8);   // 日曆：幾角星看那天有幾件
       i.style.cssText = 'left:' + on.offsetLeft + 'px;top:' + on.offsetTop + 'px;width:' + on.offsetWidth + 'px;height:' + on.offsetHeight + 'px';
       box.prepend(i);
     });
@@ -547,10 +674,9 @@
   function movePill(was) {
     const i = $('.pill', app);
     if (!was || !i || !MOTION || !i.animate) return;
-    const on = $('button.on', i.parentNode), star = i.classList.contains('star');
+    const on = $('button.on', i.parentNode);
     const from = { transform: 'translate(' + (was.x - i.offsetLeft) + 'px,' + (was.y - i.offsetTop) + 'px)', width: was.w + 'px' };
     const to = { transform: 'translate(0px,0px)', width: i.offsetWidth + 'px' };
-    if (star) { from.opacity = 1; to.opacity = 0; $('svg', on).animate([{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], SLIDE); }
     i.animate([from, to], SLIDE);
     // 字跟著方塊慢慢變白，方塊還沒到之前才看得到字
     ($('b', on) || on).animate([{ color: INK }, { color: '#fff' }], { duration: 220 });
@@ -585,6 +711,7 @@
       if (dy && el.animate) el.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'translateY(0px)' }], { duration: 300, easing: 'cubic-bezier(.2, .8, .2, 1)' });
     });
   }
+  const ROWS = '#app .swr, #app :not(.swr) > .row';            // 可以左滑的外框，和不能左滑的列
   const rowKey = el => ($('[data-edit]', el) || { dataset: {} }).dataset.edit || el.textContent;
   /** 收起「全部／個人／共同」選單：重畫後補一個舊選單，讓它淡出 */
   function drawClosing() {
@@ -645,9 +772,17 @@
   /** 所有點擊集中在這裡處理：看被點的東西帶著哪個 data- 屬性 */
   function onTap(e) {
     const b = e.target.closest('button');
+    // 有一列滑開著：點別的地方先收回去；點到的如果是某一列，這一下只收回，不打開編輯
+    if (!(b && b.dataset.del) && (swEl || Date.now() - swShut < 600)) {
+      const open = !swEl || swEl.isConnected;                   // 畫面重畫過，那一列已經不在，就當成平常的點
+      closeSwipe(swEl);
+      swShut = 0;
+      if (open && e.target.closest('.swr')) return;
+    }
     if (S.whoOpen && !(b && (b.id === 'who' || b.dataset.who))) { S.whoOpen = false; drawClosing(); if (!b) return; }
     if (!b) return;
     const d = b.dataset, find = id => S.notes.find(n => n.id === id);
+    if (d.del) { swEl = null; return drop(d.del); }
     if (d.tab) return go(d.tab);
     if (d.done) { b.classList.add('on'); b.closest('.row').classList.add('go'); return void setTimeout(() => finish(d.done), 220); }   // 先看到打勾再收起來
     if (d.undo) return restore(d.undo);
@@ -891,6 +1026,7 @@
       const p = param('p');
       if (p === 'photo') { S.page = 'keep'; S.keep = '照片'; } else if (['list', 'cal', 'buy', 'keep', 'me'].includes(p)) S.page = p;
       document.addEventListener('click', e => { if (!e.target.closest('.mask, .viewer, .toast')) onTap(e); });
+      bindSwipe();
       app.addEventListener('input', e => { if (e.target.id === 'word') { S.word = e.target.value; $('#found').innerHTML = foundHtml(); } });
       app.addEventListener('keydown', e => { if (e.target.id === 'word' && e.key === 'Enter') e.target.blur(); });
       // 手指碰到畫面時，停在最上面就先往下捲 1px、停在最底就往上 1px，LINE 才不會跟著往下拉
@@ -903,6 +1039,7 @@
     }
 
     // (1) 先畫手機裡上次的資料
+    loadGone();
     const cached = loadCache();
     let shown = cached && (HALF ? openById() : (draw(), rollNums(), true));
     if (!shown) fail('載入中');
@@ -914,6 +1051,7 @@
       S.ready = true;
       readyDone();
       const before = shown && HALF ? JSON.stringify(S.notes.find(n => n.id === S.editId)) : '';
+      Object.keys(S.gone).forEach(sendDrop);                    // 上次關掉網頁前沒刪完的，接著刪
       await refresh();
       if (HALF) {
         const fresh = S.notes.find(n => n.id === S.editId);
@@ -931,7 +1069,9 @@
       toast(e.message || String(e));
     }
     // 切出去再回來，超過 30 秒就更新（例如剛在聊天室又記了一筆）
+    window.addEventListener('pagehide', flushDrops);
     document.addEventListener('visibilitychange', () => {
+      if (document.hidden) flushDrops();
       if (!HALF && !document.hidden && !S.busy && Date.now() - S.fetched > 30000) refresh().then(draw).catch(() => {});
     });
   }
