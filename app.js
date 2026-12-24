@@ -182,6 +182,7 @@
    * route() 先決定這次要用哪種動畫（S.nextAnim），
    * 各頁面用 mount(html) 放上內容時套用一次；背景悄悄更新時不會再動。
    * ========================================================== */
+  const PICK_MS = 220;   // 選好選項後，等黑色方塊滑到再收起來（毫秒）
   const ANIM_ON = !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   function mount(html) {
     const fromSkel = app.classList.contains('skel');
@@ -191,10 +192,85 @@
     let a = S.nextAnim;
     S.nextAnim = null;
     if (!a && fromSkel) a = 'swap';     // 從骨架換成真正內容：輕輕淡入
-    if (!a || !ANIM_ON) return;
-    app.classList.remove('in-r', 'in-l', 'in-f', 'swap');
-    void app.offsetWidth;            // 強制重新計算，讓動畫可以重播
-    app.classList.add(a);
+    placePills();
+    play(app, a);
+  }
+
+  /**
+   * 播放一次切換動畫（動畫本身寫在 style.css 的「切換動畫」）：
+   *   in-r 從右邊滑入：右邊的分頁或選項、往裡一層、比較晚的月份
+   *   in-l 從左邊滑入：左邊的分頁或選項、返回、比較早的月份
+   *   in-f 往上浮出：只換內容、沒有左右之分　fade-in：只淡入（搜尋打字時用，動作太大會干擾）
+   * 只在使用者按了東西時呼叫；背景更新資料時不要呼叫，畫面才不會自己動
+   */
+  function play(el, name) {
+    if (!el || !name || !ANIM_ON) return;
+    el.classList.remove('in-r', 'in-l', 'in-f', 'swap', 'fade-in');
+    void el.offsetWidth;             // 強制重新計算，同一個動畫才能重播
+    el.classList.add(name);
+  }
+  /** 新選的在舊的右邊就從右邊滑入，在左邊就從左邊滑入 */
+  function side(list, from, to) { return list.indexOf(to) < list.indexOf(from) ? 'in-l' : 'in-r'; }
+
+  /**
+   * 會滑動的選取方塊：每日／每週／關、按月／按年、月份、繳費篩選、編輯頁的選項和日曆。
+   * 每一排裡放一個 <i class="sel-pill">，位置對準有 on 的按鈕；on 換人時 CSS 會讓方塊滑過去。
+   * 有放方塊的那一排會加上 has-pill，按鈕自己的底色才會拿掉；沒放成功就維持原本的底色，字不會看不見。
+   * 使用者點擊後會自動對準（見下面的 click 監聽），所以各頁只要照常切換 on 就好。
+   * 不是點擊造成的改變（例如存檔失敗改回原樣），改完要自己呼叫 placePills()。
+   */
+  const PILL_ROWS = '.mini, .seg, .mp-seg, .mo-grid, .bl-f, .opts, .cal-grid';
+  let pillFrom = null;   // 整頁重畫前記住的舊位置 { row, x, y, w, h }，重畫後從那裡滑到新位置
+  function placePills(noAnim) {
+    const from = pillFrom;
+    pillFrom = null;
+    document.querySelectorAll(PILL_ROWS).forEach(row => {
+      const on = row.querySelector(':scope > button.on');
+      let i = row.querySelector(':scope > .sel-pill');
+      if (!on || !on.offsetWidth) {                      // 沒有選到的（例如選到的日期不在這個月）
+        if (i) i.remove();
+        row.classList.remove('has-pill');
+        return;
+      }
+      const to = { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight };
+      const put = p => { i.style.transform = 'translate(' + p.x + 'px,' + p.y + 'px)'; i.style.width = p.w + 'px'; i.style.height = p.h + 'px'; };
+      const jump = p => { i.style.transition = 'none'; put(p); void i.offsetWidth; i.style.transition = ''; };   // 直接放過去，不滑
+      if (!i) {
+        i = document.createElement('i');
+        i.className = 'sel-pill';
+        row.appendChild(i);
+        row.classList.add('has-pill');
+        jump(from && row.matches(from.row) ? from : to);
+      }
+      if (noAnim) jump(to); else put(to);
+    });
+  }
+  /** 整頁重畫之前呼叫，記住這一排的方塊現在在哪裡 */
+  function keepPill(row) {
+    const on = app.querySelector(row + ' > button.on');
+    pillFrom = on ? { row: row, x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight } : null;
+  }
+  // 按鈕各自的 onclick 跑完、畫面更新之前，把方塊對準新選的按鈕
+  document.addEventListener('click', () => requestAnimationFrame(() => placePills()), true);
+  // 手機轉向、字型載入完成後按鈕大小會變，重新對準
+  window.addEventListener('resize', () => placePills(true));
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => placePills(true));
+
+  /** 底部分頁：換亮起來的字，上面的短線滑過去（第一次打開直接放好，不滑） */
+  function setTab(tab) {
+    const bar = document.querySelector('.tabbar');
+    bar.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+    let line = bar.querySelector('.line');
+    const first = !line;
+    if (first) {
+      line = document.createElement('i');
+      line.className = 'line';
+      line.style.transition = 'none';
+      bar.appendChild(line);
+      bar.classList.add('has-line');
+    }
+    line.style.transform = 'translateX(' + Math.max(TAB_ORDER.indexOf(tab), 0) * 100 + '%)';   // 短線的寬度是一格，移動 100% 就是下一格
+    if (first) { void line.offsetWidth; line.style.transition = ''; }
   }
 
   /**
@@ -202,9 +278,12 @@
    * 留在 #app 裡的話，換頁動畫期間 iPhone 會把它算在頁面裡，按鈕會先出現在內容下面、動畫結束才掉到底部
    */
   function placeBar() {
-    document.querySelectorAll('body > .savebar').forEach(b => b.remove());
+    const old = document.querySelectorAll('body > .savebar');
+    old.forEach(b => b.remove());
     const bar = app.querySelector('.savebar');
-    if (bar) document.body.appendChild(bar);
+    if (!bar) return;
+    if (old.length) bar.style.animation = 'none';   // 本來就有按鈕列（例如按篩選重畫），不用再從下面升上來一次
+    document.body.appendChild(bar);
   }
 
   /**
@@ -259,7 +338,7 @@
     const t0 = performance.now();
     dur = dur || 450;
     const step = now => {
-      const p = Math.min((now - t0) / dur, 1);
+      const p = Math.min(Math.max(now - t0, 0) / dur, 1);
       const e = 1 - Math.pow(1 - p, 3);          // easeOutCubic
       el.textContent = fmt(Math.round(from + (to - from) * e));
       if (p < 1) requestAnimationFrame(step);
@@ -288,14 +367,15 @@
     const h = S.page;
     const isSub = h.startsWith('edit/') || h.startsWith('inc/') || h.startsWith('me/');   // 子頁面：從右邊滑入、隱藏分頁列
     const prev = S.lastHash || '';
-    // 動畫方向：往深一層從右邊滑入、往回一層從左邊滑回、同一層換頁淡入
+    // 動畫方向：往深一層從右邊滑入、往回一層從左邊滑回；底部分頁照左右順序滑；其他同一層的往上浮出
+    const isTab = x => TAB_ORDER.indexOf(x) >= 0;
     const depth = x => x.split('/').length;
-    S.nextAnim = !prev || prev === h ? null : depth(h) > depth(prev) ? 'in-r' : depth(h) < depth(prev) ? 'in-l' : 'in-f';
+    S.nextAnim = !prev || prev === h ? null : depth(h) > depth(prev) ? 'in-r' : depth(h) < depth(prev) ? 'in-l' : isTab(h) && isTab(prev) ? side(TAB_ORDER, prev, h) : 'in-f';
     const fromSub = prev.startsWith('edit/') || prev.startsWith('inc/');
     S.lastHash = h;
 
     const tab = h.startsWith('me/') ? 'me' : (isSub ? (S.formFrom || 'detail') : h);
-    document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+    setTab(tab);
     document.body.classList.toggle('form-mode', isSub);   // 子頁面隱藏底部分頁，改顯示底部按鈕列
 
     if (h.startsWith('edit/')) { scrollToY(0); return openForm('tx', decodeURIComponent(h.slice(5))); }
@@ -379,7 +459,29 @@
       // 打開月份選擇器時，先在背景抓前三個月，點下去比較快
       if (open) for (let k = 1; k <= 3; k++) prefetchMonth(shiftMonth(S.ym, -k));
     };
-    if (S.mpOpen) { acc.classList.add('open'); tg.classList.add('open'); S.mpOpen = false; }
+    if (S.mpOpen || S.mpClosing) {
+      // 整頁重畫前選單是打開的，新畫的這一個也直接放成打開（先關掉動畫，不然會從 0 再長一次）
+      acc.style.transition = 'none';
+      acc.classList.add('open'); tg.classList.add('open');
+      void acc.offsetWidth;
+      acc.style.transition = '';
+      if (S.mpClosing) { acc.classList.remove('open'); tg.classList.remove('open'); }   // 選好月份了：從打開的樣子收起來
+      S.mpOpen = false;
+    }
+    /**
+     * 選了月份或年份：方塊先滑到新選的那一格，再收起選單、換下面的內容。
+     * later：新的比較晚就是 true，內容從右邊滑入；比較早從左邊
+     */
+    const chosen = (b, later) => {
+      Array.from(b.parentNode.children).forEach(x => x.classList.toggle('on', x === b));
+      S.monthChanged = later ? 'in-r' : 'in-l';
+      setTimeout(() => {
+        if (!S.mpOpen) { acc.classList.remove('open'); tg.classList.remove('open'); }
+        S.mpClosing = !S.mpOpen;            // 手上有資料時 onChange 會馬上重畫，bindMonthBar 會用到
+        onChange();
+        S.mpClosing = false;
+      }, ANIM_ON ? 200 : 0);
+    };
     app.querySelectorAll('[data-y]').forEach(b => b.onclick = () => {
       if (b.disabled) return;
       S.pickYear += Number(b.dataset.y);
@@ -389,6 +491,7 @@
       tmp.innerHTML = monthBar(!!document.getElementById('srToggle'), !!app.querySelector('[data-pm]'));
       card.replaceWith(tmp.firstChild);
       bindMonthBar(onChange);
+      play(app.querySelector('.mo-grid'), Number(b.dataset.y) > 0 ? 'in-r' : 'in-l');
       if (S.bindSearch) S.bindSearch();
     });
     // 分析頁：按月／按年切換、選年份
@@ -397,24 +500,21 @@
       if (y === !!S.anaYear) return;
       S.anaYear = y;
       if (y) S.anaY = S.anaY || Number(S.ym.slice(0, 4));
-      S.monthChanged = true;
       S.mpOpen = y;                       // 換成按年時保持展開，讓人直接選年份
-      onChange();
+      chosen(b, y);
     });
     app.querySelectorAll('[data-yr]').forEach(b => b.onclick = () => {
-      acc.classList.remove('open'); tg.classList.remove('open');
-      if (Number(b.dataset.yr) === S.anaY) return;
-      S.anaY = Number(b.dataset.yr);
-      S.monthChanged = true;
-      setTimeout(onChange, ANIM_ON ? 120 : 0);
+      const y = Number(b.dataset.yr), old = S.anaY;
+      if (y === old) { acc.classList.remove('open'); tg.classList.remove('open'); return; }
+      S.anaY = y;
+      chosen(b, y > old);
     });
     app.querySelectorAll('.mo:not([data-yr])').forEach(b => b.onclick = () => {
       if (b.disabled) return;
-      acc.classList.remove('open'); tg.classList.remove('open');
-      if (b.dataset.ym === S.ym) return;
-      S.ym = b.dataset.ym;
-      S.monthChanged = true;
-      setTimeout(onChange, ANIM_ON ? 120 : 0);    // 等收合動畫跑一點再換內容
+      const ym = b.dataset.ym, old = S.ym;
+      if (ym === old) { acc.classList.remove('open'); tg.classList.remove('open'); return; }
+      S.ym = ym;
+      chosen(b, ym > old);
     });
   }
 
@@ -563,11 +663,11 @@
     bindSearch();
     S.bindSearch = bindSearch;
 
-    bindHero(() => drawList(true));
+    bindHero(() => drawList('in-f'));
   }
   /**
    * 明細、分析共用的換月份效果：
-   * 結餘數字從上次顯示的值滾過去，月份選擇器下面的內容一起淡入
+   * 結餘數字從上次顯示的值滾過去，月份選擇器下面的內容照月份先後從右邊或左邊滑入
    */
   function afterMonthDraw(n) {
     if (S.shown && S.shown.who === S.who) {
@@ -577,13 +677,12 @@
       countUp(document.getElementById('heroExp'), S.shown.expense, n.expense);
     }
     S.shown = { who: S.who, big: n.big, income: n.income, expense: n.expense };
-    if (S.monthChanged && ANIM_ON) {
+    if (S.monthChanged) {
       Array.from(app.children).forEach(el => {
-        if (el.classList.contains('mp')) return;
-        el.classList.remove('mfade'); void el.offsetWidth; el.classList.add('mfade');
+        if (!el.classList.contains('mp')) play(el, S.monthChanged);
       });
     }
-    S.monthChanged = false;
+    S.monthChanged = null;
   }
 
   /** 結餘卡片（明細、分析共用）：右上角下拉選單切換 全部／每個人／共同 */
@@ -650,14 +749,14 @@
     tg.onclick = () => {
       const open = acc.classList.toggle('open');
       if (open) setTimeout(() => inp.focus(), 50);
-      else if (S.q || S.searchAll) { S.q = ''; inp.value = ''; S.searchAll = null; drawList(true); }
+      else if (S.q || S.searchAll) { S.q = ''; inp.value = ''; S.searchAll = null; drawList('fade-in'); }
     };
-    inp.oninput = () => { S.q = inp.value.trim(); S.searchAll = null; drawList(true); };
+    inp.oninput = () => { S.q = inp.value.trim(); S.searchAll = null; drawList('fade-in'); };
     document.getElementById('srAll').onclick = async () => {
       if (!S.q) return toast('先輸入要找的字');
       const box = document.getElementById('list');
       box.classList.add('dim');
-      try { S.searchAll = await api('search', { q: S.q }); drawList(true); }
+      try { S.searchAll = await api('search', { q: S.q }); drawList('fade-in'); }
       catch (e) { toast(e.message); }
       box.classList.remove('dim');
     };
@@ -699,8 +798,8 @@
     return x === y ? 0 : x < y ? 1 : -1;
   }
 
-  /** 只重畫列表（篩選、搜尋時用，不動上面的卡片和輸入框） */
-  function drawList(fade) {
+  /** 只重畫列表（篩選、搜尋時用，不動上面的卡片和輸入框）；anim 是 play() 的動畫名稱，沒給就不動 */
+  function drawList(anim) {
     const box = document.getElementById('list');
     if (!box) return;
     let html = '';
@@ -733,7 +832,7 @@
       });
     }
     box.innerHTML = html;
-    if (fade && ANIM_ON) { box.classList.remove('fade-in'); void box.offsetWidth; box.classList.add('fade-in'); }
+    play(box, anim);
     S.highlight = null;
     bindRows(box);
   }
@@ -997,7 +1096,7 @@
     put('acc-acct', el => { el.firstElementChild.innerHTML = accountOpts(); });
     put('ownerOpts', el => { el.innerHTML = optGrid(ownerList(), d.owner, 'owner'); });
     E.calYm = d.date.slice(0, 7);
-    drawCal();
+    drawCal();   // 裡面會呼叫 placePills()，上面剛換過的選項也一起放好方塊
     if (E.canEdit) { E.bindOpts(); E.fitInputs(); updateSaveBtn(); }
     else app.querySelectorAll('.form .opt').forEach(b => { b.disabled = true; });
   }
@@ -1149,7 +1248,7 @@
       d[key] = b.dataset[attr];
       app.querySelectorAll('[data-' + attr + ']').forEach(x => x.classList.toggle('on', x === b));
       document.getElementById(label).textContent = key === 'account' ? acctName(d[key]) : d[key];
-      setTimeout(() => toggleAcc(null), ANIM_ON ? 120 : 0);
+      setTimeout(() => toggleAcc(null), ANIM_ON ? PICK_MS : 0);
       updateSaveBtn();
     });
     function bindOwnerOpts() { pick('owner', 'owner', 'v-owner'); }
@@ -1206,7 +1305,8 @@
       h += '<button class="dd' + (wd === 0 || wd === 6 ? ' we' : '') + (iso === E.d.date ? ' on' : '') + (iso === today ? ' today' : '') + '" data-day="' + iso + '">' + dd + '</button>';
     }
     box.innerHTML = h + '</div>';
-    const go = ym => { E.calYm = ym; drawCal(); };
+    placePills();
+    const go = ym => { const dir = ym > E.calYm ? 'in-r' : 'in-l'; E.calYm = ym; drawCal(); play(box.querySelector('.cal-grid'), dir); };
     box.querySelectorAll('[data-cm]').forEach(b => b.onclick = () => go(shiftMonth(E.calYm, Number(b.dataset.cm))));
     box.querySelector('#calY').onchange = e => go(e.target.value + '-' + String(m).padStart(2, '0'));
     box.querySelector('#calM').onchange = e => go(y + '-' + String(e.target.value).padStart(2, '0'));
@@ -1215,7 +1315,7 @@
       E.d.date = b.dataset.day;
       box.querySelectorAll('.dd').forEach(x => x.classList.toggle('on', x === b));
       document.getElementById('v-date').textContent = longDate(E.d.date);
-      setTimeout(() => toggleAcc(null), ANIM_ON ? 160 : 0);
+      setTimeout(() => toggleAcc(null), ANIM_ON ? PICK_MS : 0);
       updateSaveBtn();
     });
   }
@@ -1444,16 +1544,17 @@
       if (S.anaMode === b.dataset.mode) return;
       S.anaMode = b.dataset.mode;
       seg.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x === b));
-      drawAnaBody();
+      drawAnaBody(false, false, S.anaMode === 'in' ? 'in-r' : 'in-l');
     });
   }
 
   /** 圖表＋分類列表（切換篩選、支出收入時只重畫這一塊） */
   /**
-   * noFade：不要整塊淡入（換月份時外面已經淡入）
+   * noFade：這一塊不要自己動（換分頁、換月份時外面已經在滑）
    * quiet：背景更新，圖表直接顯示最後的樣子，不重跑動畫
+   * anim：要播放的動畫（支出換收入從右邊滑入，換回來從左邊），沒給就往上浮出
    */
-  function drawAnaBody(noFade, quiet) {
+  function drawAnaBody(noFade, quiet, anim) {
     const box = document.getElementById('anaBody');
     if (!box) return;
     const d = anaData();
@@ -1510,7 +1611,7 @@
       '</div></div></div>').join('') + '</div>';
 
     box.innerHTML = html;
-    if (ANIM_ON && !noFade && !quiet) { box.classList.remove('fade-in'); void box.offsetWidth; box.classList.add('fade-in'); }
+    if (!noFade && !quiet) play(box, anim || 'in-f');
     S.anaShownTotal = d.total;
     S.anaShownMode = S.anaMode;
 
@@ -1925,6 +2026,7 @@
       if (sub) sub.textContent = theme + '・' + remind + '提醒';
       app.querySelectorAll('[data-theme]').forEach(x => x.classList.toggle('on', x.dataset.theme === theme));
       app.querySelectorAll('[data-remind]').forEach(x => x.classList.toggle('on', x.dataset.remind === remind));
+      placePills();   // 存失敗改回原樣時沒有點擊，方塊要自己對準
     };
     if (field === 'theme') {
       const t = THEMES.find(x => x[0] === value);
@@ -2141,7 +2243,7 @@
       app.querySelectorAll('[data-' + attr + ']').forEach(x => x.classList.toggle('on', x === b));
       document.getElementById('v-' + attr).textContent = attr === 'debit' ? acctName(v) : v;
       if (attr === 'type') document.getElementById('closingWrap').classList.toggle('open', /信用卡/.test(v));
-      setTimeout(() => toggleAcc(null), ANIM_ON ? 120 : 0);
+      setTimeout(() => toggleAcc(null), ANIM_ON ? PICK_MS : 0);
       upd();
     });
     pick('type'); pick('owner'); pick('debit');
@@ -2201,7 +2303,16 @@
     document.getElementById('back').onclick = () => go('me');
     document.getElementById('add').onclick = () => go('me/bill/');
     app.querySelectorAll('[data-bill]').forEach(b => b.onclick = () => go('me/bill/' + encodeURIComponent(b.dataset.bill)));
-    app.querySelectorAll('[data-bw]').forEach(b => b.onclick = () => { S.billWho = b.dataset.bw; const y = SC.scrollTop; S.nextAnim = null; renderBills(); scrollToY(y); });
+    app.querySelectorAll('[data-bw]').forEach(b => b.onclick = () => {
+      if (b.dataset.bw === f) return;
+      const y = SC.scrollTop, dir = side(['全部'].concat(B.users, ['共同']), f, b.dataset.bw);
+      S.billWho = b.dataset.bw;
+      S.nextAnim = null;
+      keepPill('.bl-f');                 // 整頁會重畫，先記住方塊的舊位置，重畫後從那裡滑過去
+      renderBills();
+      scrollToY(y);
+      app.querySelectorAll('.bl-f ~ .card').forEach(c => play(c, dir));   // 只有篩選列下面的清單滑入
+    });
   }
 
   /** 新增或修改一筆繳費 */
@@ -2255,7 +2366,7 @@
       fn(x.dataset[attr]);
       upd();
     });
-    const close = () => setTimeout(() => toggleAcc(null), ANIM_ON ? 120 : 0);
+    const close = () => setTimeout(() => toggleAcc(null), ANIM_ON ? PICK_MS : 0);
     pick('fx', v => { d.fixed = v === '固定金額'; document.getElementById('amtWrap').classList.toggle('open', d.fixed); });
     pick('cy', v => { d.cycle = v; document.getElementById('v-cycle').textContent = v; document.getElementById('monWrap').classList.toggle('open', v !== '每月'); document.getElementById('monK').textContent = monthLabel(); close(); });
     pick('mo', v => { d.month = parseInt(v, 10); document.getElementById('v-mon').textContent = v; close(); });
@@ -2447,7 +2558,7 @@
       app.querySelectorAll('[data-rc]').forEach(y => y.classList.toggle('on', y === x));
       document.getElementById('v-rcat').textContent = nr.category;
       upd();
-      setTimeout(() => toggleAcc(null), ANIM_ON ? 120 : 0);
+      setTimeout(() => toggleAcc(null), ANIM_ON ? PICK_MS : 0);
     });
     // 點規則那一列（不是刪除鈕）→ 帶到上面的表單修改
     app.querySelectorAll('[data-redit]').forEach(x => x.onclick = e => {
@@ -2555,7 +2666,7 @@
       const h0 = S.page;
       const sub0 = /^(edit|inc|me)\//.test(h0);
       const tab0 = h0.startsWith('me/') ? 'me' : (sub0 ? 'detail' : h0);
-      document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab0));
+      setTab(tab0);
       document.body.classList.toggle('form-mode', /^(edit|inc)\//.test(h0));
     }
 

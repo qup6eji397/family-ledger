@@ -159,6 +159,8 @@ main { max-width: 480px; margin: 0 auto; padding: 14px 14px 24px; }
 :root {
   --ease: cubic-bezier(.2, .8, .2, 1);      /* 先快後慢，像 iOS 的感覺 */
   --spring: cubic-bezier(.34, 1.4, .64, 1); /* 稍微回彈 */
+  --slow: cubic-bezier(.3, .5, .3, 1);      /* 比較平均，眼睛跟得上 */
+  --slide: cubic-bezier(.34, 1.25, .5, 1);  /* 方塊和短線滑動用，回彈比較小 */
 }
 
 /* ---------- 按下去的回饋：微微縮小 ---------- */
@@ -169,16 +171,18 @@ main { max-width: 480px; margin: 0 auto; padding: 14px 14px 24px; }
 .rec:active { background: #fafafa; }
 
 /* ---------- 換頁動畫 ---------- */
-@keyframes inR { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
-@keyframes inL { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
-@keyframes inF { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-#app.in-r { animation: inR .3s var(--ease); }
-#app.in-l { animation: inL .3s var(--ease); }
-#app.in-f { animation: inF .25s var(--ease); }
+/* 什麼時候播放見 app.js 的 play()。
+ * 2026-12-24 從婷的手機錄影看，原本 28px、先快後慢的版本幾乎看不出來，所以距離加大、速度放平均 */
+@keyframes inR { from { opacity: 0; transform: translateX(72px); } }
+@keyframes inL { from { opacity: 0; transform: translateX(-72px); } }
+@keyframes inF { from { opacity: 0; transform: translateY(18px); } }
+.in-r { animation: inR .36s var(--slow); }
+.in-l { animation: inL .36s var(--slow); }
+.in-f { animation: inF .32s var(--slow); }
 #app.loading #list, #app.loading .legend, #app.loading .card:not(.mp) { opacity: .45; transition: opacity .2s; }
 #list.dim { opacity: .45; transition: opacity .2s; }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-#list.fade-in { animation: fadeIn .22s var(--ease); }
+#app .fade-in { animation: fadeIn .22s var(--ease); }
 
 /* ---------- 展開／收合（grid 高度從 0fr 到 1fr，內容多高都能順順打開） ---------- */
 .acc { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .3s var(--ease), opacity .22s var(--ease); }
@@ -213,7 +217,7 @@ main { max-width: 480px; margin: 0 auto; padding: 14px 14px 24px; }
 .who-btn { background: rgba(255,255,255,.55); border-radius: 14px; padding: 4px 12px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; }
 .pop { position: absolute; right: 12px; top: 48px; min-width: 190px; background: #fff; border-radius: 16px; padding: 6px;
   box-shadow: 0 12px 32px rgba(0,0,0,.14); z-index: 15; transform-origin: top right;
-  opacity: 0; transform: scale(.92) translateY(-6px); pointer-events: none; transition: opacity .18s var(--ease), transform .22s var(--spring); }
+  opacity: 0; transform: scale(.82) translateY(-10px); pointer-events: none; transition: opacity .2s var(--slow), transform .28s var(--spring); }
 .pop.open { opacity: 1; transform: none; pointer-events: auto; }
 .pop-i { display: flex; justify-content: space-between; width: 100%; padding: 11px 12px; border-radius: 11px; font-size: 15px; gap: 16px; }
 .pop-i.on { background: #f3f3f3; font-weight: 700; }
@@ -430,10 +434,6 @@ button.li-row:active { background: #fafafa; }
 .lst .li-row:has(.li-ic) > .mini { grid-column: 3; margin-left: 0; justify-self: end; }
 .lst .li-row:has(.li-ic) > .chev { grid-column: 4; margin-left: 0; justify-self: end; }
 
-/* 換月份：月份選擇器下面的內容一起淡入（明細、分析一樣） */
-@keyframes mfade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.mfade { animation: mfade .28s var(--ease); }
-
 /* 取消 iPhone 點輸入框、按鈕時的藍色框框，改用自己的樣式 */
 :focus, :focus-visible { outline: none; }
 input, select, textarea { -webkit-appearance: none; appearance: none; border-radius: 12px; }
@@ -592,3 +592,27 @@ button.notice { display: flex; justify-content: space-between; align-items: cent
 .rl.on .li-2 > span:first-child { font-weight: 700; }
 .rl.on .li-2 > span:first-child::after { content: '　修改中'; font-size: 12px; font-weight: 400; color: var(--sub); }
 .rl-editing { box-shadow: 0 0 0 2px var(--accent) inset; }
+
+/* ============================================================
+ * 會滑動的選取方塊和分頁短線
+ * 方塊由 app.js 的 placePills() 放好位置，短線由 setTab() 移動，這裡只管樣子和速度。
+ * 按鈕原本的底色只在有方塊（has-pill）時拿掉，萬一方塊沒放成功，選到的還是看得出來
+ * ============================================================ */
+.mini, .seg, .mp-seg, .mo-grid, .bl-f, .opts, .cal-grid { position: relative; z-index: 0; }
+.sel-pill { position: absolute; left: 0; top: 0; z-index: 1; border-radius: 12px; background: var(--ink); pointer-events: none;
+  transition: transform .34s var(--slide), width .34s var(--slide), height .34s var(--slide); }
+.mini .sel-pill { border-radius: 8px; }
+.bl-f .sel-pill { border-radius: 9px; }
+.seg .sel-pill { border-radius: 10px; }
+.mp-seg .sel-pill { border-radius: 10px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+/* 選到的字要在方塊上面；其他按鈕在方塊下面，方塊滑過去時才不會被灰底蓋住 */
+.has-pill > button.on { position: relative; z-index: 2; background: transparent; box-shadow: none; }
+
+.tabbar .line { position: absolute; left: 0; top: 8px; width: 25%; height: 3px; pointer-events: none; transition: transform .36s var(--slide); }
+.tabbar .line::before { content: ""; position: absolute; left: 50%; width: 22px; height: 3px; margin-left: -11px; border-radius: 2px;
+  background: var(--accent); transition: background-color .35s; }
+.tabbar.has-line button.on::before { display: none; }
+
+/* 換主題色：顏色慢慢變過去，選取的圈圈也是 */
+.hero, .avatar { transition: background-color .35s; }
+.swatch { transition: transform .12s var(--ease), box-shadow .25s; }
