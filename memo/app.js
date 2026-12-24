@@ -49,7 +49,7 @@
     'M20.2 2.2Q22.0 0.5 23.8 2.2L25.5 3.9Q27.3 5.6 29.9 5.2L32.3 4.7Q34.9 4.3 35.2 6.9L35.6 9.3Q35.9 11.9 37.9 13.1L39.9 14.3Q41.9 15.5 41.0 17.7L40.1 19.8Q39.2 22.0 40.4 24.3L41.5 26.4Q42.7 28.7 40.4 29.9L38.2 31.0Q35.9 32.1 35.4 34.5L35.0 36.8Q34.5 39.2 32.0 38.9L29.7 38.6Q27.3 38.4 25.5 40.1L23.8 41.8Q22.0 43.5 20.2 41.8L18.5 40.1Q16.7 38.4 14.1 38.8L11.7 39.3Q9.1 39.7 8.8 37.1L8.4 34.7Q8.1 32.1 6.1 30.9L4.1 29.7Q2.1 28.5 3.0 26.3L3.9 24.2Q4.8 22.0 3.6 19.7L2.5 17.6Q1.3 15.3 3.6 14.1L5.8 13.0Q8.1 11.9 8.6 9.5L9.0 7.2Q9.5 4.8 12.0 5.1L14.3 5.4Q16.7 5.6 18.5 3.9Z'];
 
   /** 「我的 › 隨手記指令」的內容：只列可以打的字，說明寫在教學手冊（guideParts）。改了聊天室的規則，兩邊都要改 */
-  const HELP = [
+  const HELP = () => [
     ['修浴室燈', '直接打就記起來'],
     ['12/14 12345678', '只有日期是紀錄，不提醒'],
     ['交月報表 12/31 前3天', '12/28 的提醒時間提醒'],
@@ -57,12 +57,14 @@
     ['1800 提醒大家交表單', '四位數時間，18:00 提醒'],
     ['2小時後 收衣服', '2 小時後提醒'],
     ['澆花 每3天提醒', '固定週期提醒'],
+    ['提醒' + mateName() + ' 1800 領蛋糕', '到時間提醒對方'],
     ['#家庭 1/1 遛狗', '# 後面是標籤'],
     ['買 濕紙巾 牛奶*4', '兩個人共用的清單'],
     ['貼上網址', '存到收藏的連結，不算待辦'],
     ['寫備註（泡泡）', '下一句補在剛剛的連結上'],
     ['一次貼好幾行', '存成一篇資料'],
     ['傳照片，再打一句', '那一句是照片的說明'],
+    ['要買的（泡泡）', '把剛傳的照片放進買東西'],
     ['找 5678', '找內容、號碼或日期'],
     ['待辦', '跳出卡片，可以直接打勾']
   ];
@@ -184,10 +186,22 @@
     const known = REPEATS.find(r => r[0] === rep);
     return known ? known[1] : rep.replace(/^每(\d+)(.)$/, (all, k, u) => '每 ' + k + ' ' + (u === '月' ? '個月' : u));
   }
-  /** 內容下面的小字 */
+  /** 另一個人的名字，後台給的；手機裡的舊資料還沒有這一欄，就寫對方 */
+  const mateName = () => S.me.mateName || '對方';
+  /** 指定提醒某個人的：寫出要提醒誰、是誰交代的。和 隨手記.gs 的 askedBy_ 一樣 */
+  const askedBy = n => (n.who === 'mate' ? '提醒' + mateName() : n.who === 'me' && n.by !== S.me.name ? n.by + '交代的' : '');
+  /**
+   * 名字圓章：第一個字放在圓圈裡，看得出是誰記的。自己的用主題色（和「我的」的頭像一樣），另一個人的是深色。
+   * say 是報讀軟體唸的整句；cls 是 's' 時縮小，放在小字旁邊
+   */
+  const whoBadge = (name, say, cls) => '<span class="seal' + (name === S.me.name ? '' : ' mate') + (cls ? ' ' + cls : '') + '" role="img" aria-label="' + esc(say) + '">' + esc(Array.from(name || '？')[0]) + '</span>';
+  /** 共同的才有圓章，個人的回傳空字串 */
+  const sealOf = (n, cls) => (n.shared ? whoBadge(n.by, '共同，' + n.by + '記的', cls) : '');
+
+  /** 內容下面的小字。共同的由圓章表示，這裡不用再寫 */
   function whenText(n) {
     const d = dateOf(n), out = [];
-    if (n.shared) out.push('共同');
+    if (askedBy(n)) out.push(askedBy(n));
     if (d) {
       const k = daysTo(d);
       out.push(label(d));
@@ -465,10 +479,12 @@
   function swipeHtml(id, inner, cls) {
     return '<div class="swr' + (cls ? ' ' + cls : '') + '">' + inner + '<button class="sw-del" data-del="' + id + '">刪除</button></div>';
   }
+  /** 縮圖的位置，圖由 loadThumbs() 補上 */
+  const thumb = id => '<span class="im" data-im="' + id + '"' + (S.thumbs[id] ? ' style="background-image:url(' + S.thumbs[id] + ')"' : '') + '></span>';
   function rowHtml(n) {
     return swipeHtml(n.id, '<div class="row"><button class="tick" data-done="' + n.id + '" aria-label="完成"><i>' + CHECK + '</i></button>' +
       '<button class="body" data-edit="' + n.id + '"><span class="tx"><span>' + esc(nameOf(n)) + '</span><small' + (isLate(n) ? ' class="late"' : '') + '>' + esc(whenText(n)) + '</small></span>' +
-      (n.tag ? tagHtml(n.tag) : '') + '</button><button class="fl" data-flag="' + n.id + '" aria-label="選旗幟顏色">' + FLAG(flagOf(n)) + '</button></div>');
+      sealOf(n) + (n.tag ? tagHtml(n.tag) : '') + '</button><button class="fl" data-flag="' + n.id + '" aria-label="選旗幟顏色">' + FLAG(flagOf(n)) + '</button></div>');
   }
   function filterBar(name, list, on) {
     return '<div class="bl-f">' + list.map(t => '<button data-' + name + '="' + esc(t) + '"' + (t === on ? ' class="on" aria-pressed="true"' : '') + '>' + esc(t) + '</button>').join('') + '</div>';
@@ -537,7 +553,9 @@
         '<section class="card" style="padding:2px 16px">' + (left.concat(got).map((n, i) => {
           const ok = !isOpen(n);
           return swipeHtml(n.id, '<div class="row"><button class="tick' + (ok ? ' on' : '') + '" data-' + (ok ? 'undo' : 'done') + '="' + n.id + '" aria-label="' + (ok ? '還沒買到' : '買到了') + '"><i>' + CHECK + '</i></button>' +
-            '<button class="body" data-edit="' + n.id + '"><span class="tx"><span' + (ok ? ' class="struck"' : '') + '>' + esc(n.text) + '</span></span><small class="muted">' + esc(ok ? n.doneBy + '買到了' : n.by + '加的') + '</small></button></div>', i ? '' : 'first');
+            (n.pic ? '<button class="th" data-pic="' + n.id + '" aria-label="看照片">' + thumb(n.id) + '</button>' : '') +
+            '<button class="body" data-edit="' + n.id + '"><span class="tx"><span' + (ok ? ' class="struck"' : n.text ? '' : ' class="muted"') + '>' + esc(n.text || '還沒寫品名') + '</span></span>' +
+            (ok ? '<small class="muted">買到了</small>' + whoBadge(n.doneBy, n.doneBy + '買到了') : whoBadge(n.by, n.by + '加的')) + '</button></div>', i ? '' : 'first');
         }).join('') || '<p class="none">目前沒有要買的，按 ＋ 加進來</p>') + '</section>';
     },
 
@@ -562,7 +580,7 @@
 
     help() {
       return '<div class="card pad"><div class="sec">在聊天室直接打字</div><p class="say" style="margin:0 0 6px;font-size:13px">照自己的話打就好，不用先選功能</p>' +
-        HELP.map(h => '<div class="help"><code>' + esc(h[0]) + '</code><span>' + esc(h[1]) + '</span></div>').join('') + '</div>' +
+        HELP().map(h => '<div class="help"><code>' + esc(h[0]) + '</code><span>' + esc(h[1]) + '</span></div>').join('') + '</div>' +
         '<button class="wide" data-go="guide">想看詳細說明，打開教學手冊</button>' + BACK;
     },
 
@@ -593,7 +611,7 @@
     chat: list => '<div class="g-c">' + list.join('') + '</div>',
     me: t => '<span class="g-me">' + t + '</span>',
     bot: (t, chips) => '<span class="g-bot">' + t + '</span>' + (chips ? '<span class="g-ch">' + chips.map(c => '<i>' + c + '</i>').join('') + '</span>' : ''),
-    row: (t, sub, tag, flag, on) => '<div class="g-r"><span class="tick' + (on ? ' on' : '') + '"><i>' + CHECK + '</i></span><span class="tx"><span' + (on ? ' class="struck"' : '') + '>' + t + '</span><small>' + sub + '</small></span>' +
+    row: (t, sub, tag, flag, on, seal) => '<div class="g-r"><span class="tick' + (on ? ' on' : '') + '"><i>' + CHECK + '</i></span><span class="tx"><span' + (on ? ' class="struck"' : '') + '>' + t + '</span>' + (sub ? '<small>' + sub + '</small>' : '') + '</span>' + (seal || '') +
       (tag ? tagHtml(tag) : '') + (flag === undefined ? '' : FLAG(flag)) + '</div>',
     card: (title, body, btns) => '<div class="g-card"><b>' + title + '</b>' + body + (btns ? '<div class="two">' + btns.map(b => '<span class="btn">' + b + '</span>').join('') + '</div>' : '') + '</div>'
   };
@@ -603,6 +621,7 @@
 
   function guideParts() {
     const D = DEMO, T = tones(), at6 = label(today() + ' 18:00');      // 例子用今天的日期
+    const him = esc(mateName()), mine = whoBadge(S.me.name, S.me.name), his = whoBadge(mateName(), mateName());
     return {
       first: [
         ['想到就傳', '照平常傳 LINE 的樣子打，不用選功能，也不用打開網頁。看到「記好了」就是存好了。',
@@ -629,13 +648,18 @@
             say('<b>刪除：</b>在網頁裡把那一筆往左滑，按「刪除」。5 秒內可以按「復原」，過了就找不回來。')],
           ['find', '找以前記的', eg([['找 5678', '號碼的其中幾碼'], ['找 12/14', '那一天的紀錄'], ['找 冷氣 電話', '兩個詞都要有']]) +
             say('待辦網頁最上面也能搜尋，待辦、已完成、資料、連結和照片的說明會一起找。')],
+          ['ask', '提醒另一個人', D.chat([D.me('提醒' + him + ' 1800 領蛋糕'), D.bot(at6 + ' 提醒' + him + '：領蛋糕<br>' + him + '現在就看得到這一筆，做完會通知你', ['改成提醒我', '改提醒'])]) +
+            say('要提醒兩個人，寫「提醒我和' + him + '」。也可以點開一筆，按時鐘圖示，在「提醒誰」選。') +
+            say('選了對方，這一筆對方就看得到。提醒會寫是誰交代的；對方打勾後，幾分鐘內會通知你。') +
+            say('提醒兩個人會用掉 2 則 LINE 免費訊息，提醒一個人是 1 則。') + (S.me.mate ? '' : say('<b>' + him + '還沒加入，現在提醒不到。</b>加入之後就可以用。'))],
           ['own', '個人和共同', say('平常記的只有自己看得到。買東西的清單一直是兩個人共用。') +
-            D.chat([D.me('週六大掃除'), D.bot('記好了', ['設成共同'])]) +
+            D.chat([D.me('週六大掃除'), D.bot('記好了', ['設成共同'])]) + D.card('', D.row('週六大掃除', '沒有期限', '', '', false, mine)) +
+            say('有名字圓章的，就是兩個人都看得到的，裡面是記的人名字的第一個字。點開那一筆，會寫完整的名字和時間。') +
             say('剛傳完，按「設成共同」泡泡；之後要改，點開那一筆，按右下角的「個人」。改成共同後，兩個人都看得到、都能改，也都會收到提醒。') +
             say('想要一記下來就是共同的，到「我的」改「新記的預設」。')]
         ]],
         ['想存東西', [
-          ['pic', '照片，和下載回手機', D.chat([D.me('（照片）'), D.bot('照片記好了。接著打一句，就是它的說明'), D.me('冷氣保固卡')]) +
+          ['pic', '照片，和下載回手機', D.chat([D.me('（照片）'), D.bot('照片記好了。接著打一句，就是它的說明', ['要買的', '設成共同']), D.me('冷氣保固卡')]) +
             say('3 分鐘內打的下一句，會變成照片的說明，之後就找得到。') +
             say('<b>下載：</b>收藏 › 照片，點一張，按「下載」。iPhone 選「儲存影像」；有些手機會改用瀏覽器打開，再按「下載到手機」。') +
             say('聊天室只存文字和照片，影片、語音和檔案不會存。檔案請加在附件。')],
@@ -644,8 +668,10 @@
             say('之後要補或改，按連結右邊的筆。幫它加上日期，就會出現在待辦。')],
           ['doc', '一次貼很多字', say('一次貼好幾行，或超過 100 個字，會存成一篇「資料」，在「收藏」裡看，打「資料」也可以。資料不會提醒。') +
             say('每一行開頭都是日期的，會自動一行記一筆。')],
-          ['buy', '買東西', D.chat([D.me('買 濕紙巾 牛奶*4')]) + D.card('要買的東西', D.row('濕紙巾', '家人加的') + D.row('牛奶 × 4', '家人加的')) +
-            say('用空格分開，一次可以加好幾樣。買到了就點圓圈，另一個人也會看到。')]
+          ['buy', '買東西', D.chat([D.me('買 濕紙巾 牛奶*4')]) + D.card('要買的東西', D.row('濕紙巾', '', '', undefined, false, mine) + D.row('牛奶 × 4', '', '', undefined, false, his)) +
+            say('用空格分開，一次可以加好幾樣。買到了就點圓圈，另一個人也會看到。') +
+            say('右邊的圓章是誰加的：和「我的」頭像同色的是你，深色的是另一個人。') +
+            say('<b>有照片的：</b>傳照片後按「要買的」泡泡，下一句就是品名；以前存的，到收藏 › 照片點開，按「要買的」。放進去後，兩個人都看得到那張照片。買到了照片也會留著，在收藏裡找得到。')]
         ]],
         ['想整理時', [
           ['tag', '標籤和旗幟', D.chat([D.me('#家庭 1/1 遛狗')]) + D.card('', D.row('遛狗', '1/1（五）', '家庭', 'red')) +
@@ -713,7 +739,7 @@
       const lines = n.text.split('\n'), title = lines[0].slice(0, 60);
       const full = (lines[0].length > 60 ? n.text : lines.slice(1).join('\n')).trim();
       const cut = full.split('\n').slice(0, 2).join('\n').slice(0, 80), more = full !== cut, open = S.openDocs[n.id];
-      return swipeHtml(n.id, '<article class="card pad doc"><div class="top"><h2>' + esc(title) + (lines[0].length > 60 ? '…' : '') + '</h2><span>' + (n.shared ? '共同・' : '') + label(n.at.slice(0, 10)) + '</span></div>' +
+      return swipeHtml(n.id, '<article class="card pad doc"><div class="top"><h2>' + esc(title) + (lines[0].length > 60 ? '…' : '') + '</h2><span>' + sealOf(n, 's') + label(n.at.slice(0, 10)) + '</span></div>' +
         (full ? '<p>' + esc(open ? full : cut + (more ? '…' : '')) + '</p>' : '') +
         '<div class="act">' + (more ? '<button class="link s" data-doc="' + n.id + '">' + (open ? '收起' : '看全部') + '</button>' : '<span></span>') + '<button class="link s" data-edit="' + n.id + '">編輯</button></div></article>', 'big');
     }).join('') || '<p class="none">還沒有資料。在聊天室一次貼好幾行文字，就會存在這裡。</p>';
@@ -727,8 +753,8 @@
       try { host = new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return; }
       const memo = splitLink(n.text).memo.split('\n')[0], name = memo || host;
       // 點主體打開網站，右邊的筆改備註。上面是備註、下面是網站，沒寫備註就提示可以寫
-      const row = '<div class="row"><button class="lk" data-url="' + esc(u) + '"><i>' + esc(Array.from(name)[0].toUpperCase()) + '</i><span class="tx"><span>' + esc(name) + '</span><small>' +
-        esc([memo ? host : '還沒寫備註', n.shared ? '共同' : '', label(n.at.slice(0, 10)), n.tag].filter(Boolean).join('・')) + '</small></span></button><button class="pen" data-edit="' + n.id + '" aria-label="' + (memo ? '改備註' : '寫備註') + '">' + PEN + '</button></div>';
+      const row = '<div class="row"><button class="lk" data-url="' + esc(u) + '"><i>' + esc(Array.from(name)[0].toUpperCase()) + '</i><span class="tx"><span>' + esc(name) + '</span><small>' + sealOf(n, 's') +
+        esc([memo ? host : '還沒寫備註', label(n.at.slice(0, 10)), n.tag].filter(Boolean).join('・')) + '</small></span></button><button class="pen" data-edit="' + n.id + '" aria-label="' + (memo ? '改備註' : '寫備註') + '">' + PEN + '</button></div>';
       // 單純的連結才能左滑刪除。資料、待辦、照片裡的網址，左滑會把整篇一起刪掉，所以只能點筆進去
       list.push(isLink(n) && all.length === 1 ? swipeHtml(n.id, row, list.length ? '' : 'first') : row);
     }));
@@ -736,13 +762,13 @@
   }
 
   function photosHtml() {
-    const all = S.notes.filter(n => n.kind === '照片').sort(byNew), list = all.slice(0, S.pics);
+    const all = S.notes.filter(n => n.kind === '照片' || n.pic).sort(byNew), list = all.slice(0, S.pics);
     if (!list.length) return '<p class="none">還沒有照片。在聊天室傳照片，就會存在這裡。</p>';
     const days = list.map(n => n.at.slice(0, 10)).filter((d, i, a) => a.indexOf(d) === i);
     return days.map(d => {
       const rows = list.filter(n => n.at.slice(0, 10) === d);
       return '<section class="card"><h2 class="gh"><span>' + label(d) + '</span><span>' + rows.length + ' 張</span></h2><div class="pics">' + rows.map(n =>
-        '<button data-pic="' + n.id + '"><span class="im" data-im="' + n.id + '"' + (S.thumbs[n.id] ? ' style="background-image:url(' + S.thumbs[n.id] + ')"' : '') + '></span><small' + (n.text ? '' : ' class="muted"') + '>' + esc(firstLine(n) || '沒寫說明') + '</small></button>').join('') + '</div></section>';
+        '<button data-pic="' + n.id + '">' + thumb(n.id) + '<small' + (n.text ? '' : ' class="muted"') + '>' + esc((n.kind === '買' ? (isOpen(n) ? '要買的・' : '買到了・') : '') + (firstLine(n) || (n.kind === '買' ? '還沒寫品名' : '沒寫說明'))) + '</small></button>').join('') + '</div></section>';
     }).join('') + (all.length > list.length ? '<button class="wide" id="morePics">看更早的照片（還有 ' + (all.length - list.length) + ' 張）</button>' : '');
   }
 
@@ -758,8 +784,7 @@
         const got = await api('thumbs', { ids: ids });
         ids.forEach(id => {
           S.thumbs[id] = got[id] || '';
-          const el = $('[data-im="' + id + '"]');
-          if (el && got[id]) el.style.backgroundImage = 'url(' + got[id] + ')';
+          if (got[id]) $$('[data-im="' + id + '"]').forEach(el => { el.style.backgroundImage = 'url(' + got[id] + ')'; });
         });
       }
     } catch (e) { toast('照片沒有載入：' + e.message); }
@@ -770,14 +795,17 @@
   async function viewPhoto(id) {
     const n = S.notes.find(x => x.id === id);
     if (!n) return;
+    const buy = n.kind === '買', inEdit = !!S.ed;                  // 從編輯畫面點開的只能看和下載，才不會蓋掉正在改的內容
     const v = document.createElement('div');
     v.className = 'viewer';
-    v.innerHTML = '<div class="im">' + (S.thumbs[id] ? '<img alt="" src="' + S.thumbs[id] + '">' : spin('載入中')) + '</div><div class="cap">' + esc(n.text || '沒寫說明') + '<small>' + (n.shared ? '共同・' : '') + label(n.at.slice(0, 16)) + '</small></div>' +
-      '<div class="two"><button class="btn" id="vEdit">編輯</button><button class="btn" id="vSave" disabled>下載</button><button class="btn" id="vShut">關閉</button></div>';
+    v.innerHTML = '<div class="im">' + (S.thumbs[id] ? '<img alt="" src="' + S.thumbs[id] + '">' : spin('載入中')) + '</div><div class="cap">' + esc(n.text || (buy ? '還沒寫品名' : '沒寫說明')) + '<small>' + (n.shared ? sealOf(n, 's') + esc(n.by) + '・' : '') + label(n.at.slice(0, 16)) + '</small></div>' +
+      (inEdit || (buy && !isOpen(n)) ? '' : '<div class="one1"><button class="btn" id="vBuy">' + (buy ? '改回照片' : '要買的') + '</button></div>') +
+      '<div class="two' + (inEdit ? ' b2' : '') + '">' + (inEdit ? '' : '<button class="btn" id="vEdit">編輯</button>') + '<button class="btn" id="vSave" disabled>下載</button><button class="btn" id="vShut">關閉</button></div>';
     document.body.appendChild(v);
     v.onclick = e => e.stopPropagation();
     $('#vShut', v).onclick = () => v.remove();
-    $('#vEdit', v).onclick = () => { v.remove(); openEdit(n); };
+    if (!inEdit) $('#vEdit', v).onclick = () => { v.remove(); openEdit(n); };
+    if ($('#vBuy', v)) $('#vBuy', v).onclick = e => swapBuy(n, e.target, v);
     try {
       const d = await api('photo', { id: id });
       const img = document.createElement('img');
@@ -788,6 +816,26 @@
       $('#vSave', v).disabled = false;
       $('#vSave', v).onclick = () => savePhoto(n, file);
     } catch (e) { toast(e.message); }
+  }
+
+  /** 照片放進買東西，或改回照片。個人的照片放進去對方就看得到，所以先講清楚，再按一次才放 */
+  async function swapBuy(n, btn, v) {
+    const buy = n.kind === '買';
+    if (!buy && !n.shared && !btn.dataset.sure) {
+      btn.dataset.sure = '1';
+      btn.textContent = mateName() + (S.me.mate ? '會看到這張照片，確定放' : '加入後會看到這張照片，確定放');
+      return;
+    }
+    const say = btn.textContent;
+    busyBtn(btn, '處理中');
+    try {
+      const got = await api(buy ? 'topic' : 'tobuy', { id: n.id });
+      patch(n.id, got);
+      v.remove();
+      draw();
+      toast(!buy ? '放進買東西了' : got.shared ? '改回照片了' : '改回照片了，只有自己看得到');
+      if (!buy && !got.text) openEdit(got);                     // 還沒有品名，直接打開讓人寫；不寫也已經放好了
+    } catch (e) { btn.disabled = false; btn.textContent = say; toast(e.message); }
   }
 
   /** 圖片文字編碼 → 檔案，檔名是日期加說明 */
@@ -956,7 +1004,7 @@
     $('.tabbar .line').style.transform = 'translateX(' + TABS.indexOf(tab) * 100 + '%)';   // 短線滑過去，速度寫在 style.css
     $('#add').hidden = !(S.page === 'list' || S.page === 'buy');
     $('#add').setAttribute('aria-label', S.page === 'buy' ? '加要買的東西' : '記一筆');
-    if (S.page === 'keep' && S.keep === '照片') loadThumbs();
+    if ($('[data-im]', app)) loadThumbs();                      // 收藏的照片、買東西裡有照片的
   }
   function go(page) {
     const from = S.page;
@@ -1059,7 +1107,11 @@
   const TICK = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 12 12"><path d="M2 6.3L5 9L10 3" fill="none" stroke="#141414" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const X2 = '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><path d="M3 3L13 13M13 3L3 13" fill="none" stroke="#8a8a8a" stroke-width="1.7" stroke-linecap="round"/></svg>';
   /** 會存起來的內容，用來比較有沒有改過 */
-  const core = E => JSON.stringify([E.text, E.due, E.rule, E.rep, E.tag, E.flag, E.shared, cleanSub(E.sub), E.add.length, E.fdel]);
+  /** 時間到提醒誰：me 自己、mate 對方、both 兩個人。個人的一定是自己，共同的沒有指定就是兩個人 */
+  const whoOf = n => (!n.shared ? 'me' : n.who || 'both');
+  /** 寫成一句話用的：「你」「宇辰」「你和宇辰」 */
+  const whoSay = n => ({ me: '你', mate: mateName(), both: S.me.mate ? '你和' + mateName() : '你' }[whoOf(n)]);
+  const core = E => JSON.stringify([E.text, E.due, E.rule, E.rep, E.tag, E.flag, E.shared, E.who, cleanSub(E.sub), E.add.length, E.fdel]);
   const cleanSub = list => list.map(x => ({ t: x.t.replace(/\s+/g, ' ').trim(), ok: !!x.ok })).filter(x => x.t);
   /** 能不能分享到 LINE：要在 LINE 裡，而且後台啟用過；不能用就不放圖示 */
   const canSend = () => { try { return !!liff.isApiAvailable && liff.isApiAvailable('shareTargetPicker'); } catch (e) { return false; } };
@@ -1077,9 +1129,10 @@
     openPan(name);
   }
   function openEdit(n, draft) {
-    S.ed = draft || { id: n.id || '', kind: n.kind, text: n.text, due: n.id ? dateOf(n) : '', rule: n.rule || '', rep: n.rep || '', tag: n.tag || '', flag: flagOf(n), shared: n.id ? !!n.shared : !!S.me.share,
+    S.ed = draft || { id: n.id || '', kind: n.kind, text: n.text, due: n.id ? dateOf(n) : '', rule: n.rule || '', rep: n.rep || '', tag: n.tag || '', flag: flagOf(n), shared: n.id ? !!n.shared : !!S.me.share, who: whoOf(n.id ? n : { shared: !!S.me.share }),
       sub: (n.sub || []).map(x => ({ t: x.t, ok: x.ok })), files: n.files || [], fdel: [], pan: '', cal: '', old: n.id ? n : null };
     const E = S.ed;
+    E.who = E.who || whoOf(E);                                  // 更新前留下的草稿沒有這一欄
     E.add = [];                                                 // 檔案存不進草稿，重新登入後要再選一次
     E.pan = '';
     // 有網址的記事：輸入框只放備註，網址列在下面，改備註就不會動到網址
@@ -1091,7 +1144,7 @@
     const isBuy = E.kind === '買', m = document.createElement('div');
     m.className = 'mask';
     m.innerHTML = '<button class="shut" aria-label="關閉"></button><div class="sheet" role="dialog" aria-label="編輯"><div class="hd"><span>' + (E.id ? '編輯' : isBuy ? '加要買的東西' : '記一筆') + '</span><button class="x" aria-label="關閉">' + CROSS + '</button></div>' +
-      '<div class="top1" id="top1"></div><div class="in"><label><span class="sr">內容</span><textarea class="ttl' + (E.kind === '資料' ? ' doc' : '') + '" id="text" rows="1" placeholder="' + (E.urls ? '寫備註，之後找得到' : E.kind === '照片' ? '寫一句說明，之後找得到' : isBuy && !E.id ? '可以一次寫好幾樣，用空白隔開' : '要記什麼') + '">' + esc(E.text) + '</textarea></label>' +
+      '<div class="top1" id="top1"></div><div class="in"><label><span class="sr">內容</span><textarea class="ttl' + (E.kind === '資料' ? ' doc' : '') + '" id="text" rows="1" placeholder="' + (E.urls ? '寫備註，之後找得到' : E.kind === '照片' ? '寫一句說明，之後找得到' : isBuy ? (E.id ? '寫品名，例如 洗衣精' : '可以一次寫好幾樣，用空白隔開') : '要記什麼') + '">' + esc(E.text) + '</textarea></label>' +
       (E.urls || []).map(u => '<button class="url" data-open="' + esc(u) + '">' + esc(u) + '</button>').join('') +
       '<div id="more"></div></div><div class="ft" id="ft"></div></div><input type="file" id="pick" multiple hidden accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip">';
     document.body.appendChild(m);
@@ -1126,6 +1179,7 @@
   function drawMore() {
     const E = S.ed, old = E.old;
     let h = '';
+    if (old && (old.pic || old.kind === '照片')) h += '<button class="pv" data-view="' + old.id + '" aria-label="放大照片">' + thumb(old.id) + '</button>';
     if (old && isClosed(old)) h += '<div class="frow"><span>' + old.status + '</span><span>' + esc(label(old.doneAt.slice(0, 16)) + '・' + old.doneBy) + '<button class="link" data-back="1">還原</button></span></div>';
     if (E.kind === '記事') {
       h += E.sub.map((x, i) => '<div class="sub"><button class="tick' + (x.ok ? ' on' : '') + '" data-sok="' + i + '" aria-label="完成子任務"><i>' + CHECK + '</i></button><input data-sub="' + i + '" class="' + (x.ok ? 'ok' : '') + '" value="' + esc(x.t) + '" maxlength="100" placeholder="輸入子任務" enterkeyhint="next" aria-label="子任務"><button class="sx" data-sx="' + i + '" aria-label="刪掉子任務">' + X2 + '</button></div>').join('') +
@@ -1133,7 +1187,10 @@
     }
     h += E.files.filter(f => !E.fdel.includes(f.id)).map(f => '<div class="file"><button data-file="' + esc(f.id) + '"><b>' + esc(f.name) + '</b></button><button class="sx" data-fx="' + esc(f.id) + '" aria-label="拿掉附件">' + X2 + '</button></div>').join('') +
       E.add.map((f, i) => '<div class="file"><span>' + (f.url ? '<img alt="" src="' + f.url + '">' : '') + '<b>' + esc(f.name) + '</b><small>按送出後上傳</small></span><button class="sx" data-ax="' + i + '" aria-label="拿掉附件">' + X2 + '</button></div>').join('');
+    // 清單上只有一個字的圓章，完整的名字和時間寫在這裡
+    if (old && (old.shared || old.kind === '買')) h += '<div class="by">' + whoBadge(old.by, old.by, 's') + '<span>' + esc(old.by + (old.kind === '買' ? '加的・' : '記的・') + label(old.at.slice(0, 16))) + (askedBy(old) ? '・' + esc(askedBy(old)) : '') + '</span></div>';
     $('#more').innerHTML = h;
+    if ($('[data-im]', $('#more'))) loadThumbs();
   }
   function drawTools() {
     const E = S.ed, note = E.kind === '記事', open = note && !(E.old && isClosed(E.old));
@@ -1169,7 +1226,9 @@
       const time = E.due.slice(11), list = RULES.includes(E.rule) ? RULES : RULES.concat(E.rule);     // 聊天室設的「2小時前」「每3天」也要看得到
       return panel('日期和提醒', '<div class="pickbox">' + calHtml(E.cal, E.due.slice(0, 10), true) + '</div><div class="lab">幾點</div><div class="tm"><input class="tin" id="time" type="time" value="' + time + '" aria-label="幾點"><button class="btn" id="notime">不設幾點</button></div>' +
         '<div class="lab">什麼時候提醒</div><div class="opts">' + list.map(r => '<button class="opt' + (r === E.rule ? ' on' : '') + '" data-rule="' + r + '">' + esc(r === '準時' ? '準時' : ruleText(r, E.due)) + '</button>').join('') + '</div>' +
-        '<div class="lab">「準時」以外的，都在' + (E.old && E.old.shared && E.old.by !== S.me.name ? esc(E.old.by) + '設的提醒時間' : remindAt()) + '提醒</div><button class="btn wide" id="nodue">不要期限</button>', '完成');
+        '<div class="lab">「準時」以外的，都在' + (E.who === 'mate' ? esc(mateName()) + '設的提醒時間' : E.who === 'both' && E.old && E.old.shared && E.old.by !== S.me.name ? esc(E.old.by) + '設的提醒時間' : remindAt()) + '提醒</div>' +
+        '<div class="lab">提醒誰</div><div class="opts">' + [['me', '自己'], ['mate', esc(mateName())], ['both', '兩個人']].map(w => '<button class="opt' + (w[0] === (S.me.mate ? E.who : 'me') ? ' on' : '') + (w[0] !== 'me' && !S.me.mate ? ' off' : '') + '" data-whom="' + w[0] + '">' + w[1] + '</button>').join('') + '</div>' +
+        '<div class="lab">' + (!S.me.mate ? esc(mateName()) + '還沒加入，現在提醒不到' : E.who === 'mate' ? esc(mateName()) + '看得到這一筆，做完會通知你' : E.who === 'both' ? '兩個人都看得到，也都會收到提醒' : E.shared ? '兩個人都看得到，只提醒你' : '只有你看得到') + '</div><button class="btn wide" id="nodue">不要期限</button>', '完成');
     },
     rep(E) {
       const m = E.rep.match(/^每(\d+)(.)$/), mine = E.custom || (m && !REPEATS.some(r => r[0] === E.rep));
@@ -1196,7 +1255,7 @@
     },
     share(E) { return panel('分享到 LINE', '<div class="lab">會傳出去的文字，附件不會一起傳</div><div class="say2">' + esc(shareText(E)) + '</div><button class="btn dark" id="dosend">選好友或群組</button>'); },
     keep() { return askBox('移到收藏的「資料」？', '會離開待辦，也不再提醒。內容和子任務都會留著。', '移到收藏', 'dokeep', 'dark'); },
-    del(E) { return askBox('刪除這一筆？', (E.shared || E.kind === '買' ? '對方也會看不到。' : '') + '刪了找不回來。', '刪除', 'delyes', 'redfull'); }
+    del(E) { return askBox('刪除這一筆？', (E.shared || E.kind === '買' ? '對方也會看不到。' : '') + (E.old && E.old.pic ? '照片會一起刪。' : '') + '刪了找不回來。', '刪除', 'delyes', 'redfull'); }
   };
   function shareText(E) {
     return [E.urls ? [E.text.trim()].concat(E.urls).filter(Boolean).join('\n') : E.text.trim(), E.due ? label(E.due.slice(0, 10)) + (E.due.length > 10 ? ' ' + E.due.slice(11) : '') : '']
@@ -1226,7 +1285,7 @@
       E.keepOld = null;
       return pan('');
     }
-    if (name === 'clock') { E.keepOld = { due: E.due, rule: E.rule, rep: E.rep }; E.cal = (E.due || today()).slice(0, 7); }
+    if (name === 'clock') { E.keepOld = { due: E.due, rule: E.rule, rep: E.rep, who: E.who, shared: E.shared }; E.cal = (E.due || today()).slice(0, 7); }
     if (name === 'rep') { E.keepOld = { due: E.due, rep: E.rep }; E.custom = false; }
     if (name === 'manage') { E.mg = tagList().map(t => ({ n: t.n, c: t.c, old: t.n })); E.had = allTags(); E.mdel = -1; }
     pan(name);
@@ -1249,7 +1308,14 @@
     if (d.tool === 'attach') return $('#pick').click();
     if (d.tool) return openPan(d.tool);
     if (id === 'eflag') return flagMenu(b, E.flag, f => { E.flag = f; drawTop(); });
-    if (id === 'own') { E.shared = !E.shared; drawTools(); return toast(E.shared ? '按送出後，兩個人都看得到' : '按送出後，只有自己看得到'); }
+    if (d.view) return viewPhoto(d.view);
+    if (d.whom) {
+      if (d.whom !== 'me' && !S.me.mate) return toast(mateName() + '還沒加入，現在提醒不到');
+      E.who = d.whom;
+      if (d.whom !== 'me') E.shared = true;                     // 要提醒對方，對方就要看得到
+      return pan('clock');
+    }
+    if (id === 'own') { E.shared = !E.shared; E.who = E.shared ? 'both' : 'me'; drawTools(); return toast(E.shared ? '按送出後，兩個人都看得到' : '按送出後，只有自己看得到'); }
     // 子任務、附件
     if (d.sok) { E.sub[d.sok].ok = !E.sub[d.sok].ok; return drawMore(); }
     if (d.sx) { E.sub.splice(d.sx, 1); return drawMore(); }
@@ -1291,6 +1357,7 @@
       if (E.due.length > 0 && E.due.length < 10) E.due = '';
       if (E.rule && !E.due && !/^每/.test(E.rule)) return toast('要提醒的話，請先選日期');
       if (E.rule === '準時' && E.due.length < 11) return toast('「準時」要先選幾點');
+      if (!E.rule && E.who !== E.keepOld.who && E.who !== 'me') return toast('再選什麼時候提醒');   // 只選了人，沒選時間就不會提醒
     }
     if (E.pan === 'rep' && E.rep && !E.due) { E.due = today(); toast('日期先設成今天，可以再改'); }   // 沒有日期就算不出下一次
     E.keepOld = null;
@@ -1377,7 +1444,7 @@
   async function save(btn) {
     const E = S.ed, old = E.old;
     const text = !E.urls ? E.text.trim() : E.text.trim() === E.memo ? old.text : [E.text.trim()].concat(E.urls).filter(Boolean).join(' ');   // 備註沒改就整串照舊
-    if (!text && E.kind !== '照片') return toast('還沒寫內容');
+    if (!text && E.kind !== '照片' && !(old && old.pic)) return toast('還沒寫內容');
     // 只送有改到的欄位
     const p = {}, was = old || {};
     if (!old || text !== old.text) p.text = text;
@@ -1390,6 +1457,8 @@
     if (E.tag !== (was.tag || '')) p.tag = E.tag;
     if (E.flag !== flagOf(was)) p.flag = E.flag;
     if ((!old || E.shared !== !!was.shared) && E.kind !== '買') p.shared = E.shared;   // 新增的一定要送，不然會照預設
+    // 提醒誰：沒有特別指定時，後台會照個人或共同自己決定，所以和那個預設不同才送
+    if (E.kind === '記事' && E.who !== (old && E.shared === !!was.shared ? whoOf(old) : E.shared ? 'both' : 'me')) p.who = E.who;
     if (old && !Object.keys(p).length && !E.add.length && !E.fdel.length) return closeEdit();
     if (old) p.id = old.id;
 
@@ -1413,7 +1482,7 @@
       try { sessionStorage.removeItem('memo-draft'); } catch (e) { /* 不能用就算了 */ }
       closeEdit();
       draw();
-      if (!HALF) toast(!n ? '本來就在清單上了' : n.next ? label(n.next) + ' 提醒你' : isLink(n) ? '存在收藏的連結' : '存好了');
+      if (!HALF) toast(!n ? '本來就在清單上了' : n.next ? label(n.next) + ' 提醒' + whoSay(n) : isLink(n) ? '存在收藏的連結' : '存好了');
     } catch (e) {
       toast(e.message);
       if (S.ed === E) drawEdit();

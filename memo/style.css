@@ -87,6 +87,13 @@ textarea.tin { resize: none; min-height: 44px; }
 /* 不能用負的外距把旗幟往右推：左滑刪除的列會因此被捲偏 */
 .fl { width: 32px; height: 44px; flex: none; display: grid; align-items: center; justify-items: end; }
 .flag { display: block; }
+/* 名字圓章：誰記的。實心、有字，和左邊空心的完成圓圈不會搞混。自己的是主題色，另一個人的是深色；.s 是放在小字旁邊的小號 */
+.seal { width: 26px; height: 26px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; background: var(--accent); color: var(--ink); font-size: 13px; line-height: 1; font-weight: 700; }
+.seal.mate { background: #466153; color: #fff; }
+.seal.s { width: 18px; height: 18px; font-size: 10.5px; vertical-align: -4px; margin-right: 5px; }
+/* 買東西的照片縮圖 */
+.th { width: 48px; height: 52px; flex: none; display: flex; align-items: center; }
+.th .im { width: 42px; height: 42px; border-radius: 10px; background: #e9e9e6 center / cover no-repeat; }
 /* 旗幟的小選單。後面的 .fhit 是透明的，點別的地方就收起來 */
 .fhit { position: fixed; inset: 0; z-index: 34; }
 .fpop { position: fixed; z-index: 35; width: 188px; padding: 8px; background: #fff; border-radius: 16px; box-shadow: 0 10px 32px rgba(0, 0, 0, .22); transform-origin: top right; animation: popIn .22s var(--spring); }
@@ -366,3 +373,14 @@ body.kb .toast, body.half.kb .toast { top: calc(var(--off) + 16px); bottom: auto
 @keyframes star { from { opacity: 0; transform: scale(.2) rotate(-40deg); } }
 .cal.stars svg { animation: star .45s var(--spring) .12s backwards; }   /* 換到日曆或換月份時，星星冒出來 */
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* 編輯畫面：照片預覽、誰記的 */
+.pv { display: block; margin: 6px 0 10px; }
+.pv .im { display: block; width: 96px; height: 96px; border-radius: 12px; background: #e9e9e6 center / cover no-repeat; }
+.by { display: flex; align-items: center; margin-top: 10px; font-size: 13px; color: var(--sub); }
+/* 看照片：上面一排的「要買的」 */
+.viewer .one1 { padding: 8px 16px 2px; }
+.viewer .one1 .btn { width: 100%; }
+.viewer .two.b2 { grid-template-columns: 1fr 1fr; }
+/* 現在不能選的（對方還沒加入）：淡一點，按了會說原因 */
+.opt.off { color: #767676; background: #f7f7f7; }
