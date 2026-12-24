@@ -3,7 +3,7 @@
  * 隨手記｜LINE 內網頁（LIFF）主程式
  * ------------------------------------------------------------
  * 兩個入口共用這一支：
- *   index.html  滿頁。?p=list 清單、cal 日曆、buy 買東西、keep 收藏、photo 收藏的照片、me 我的
+ *   index.html  滿頁。?p=list 待辦、cal 日曆、buy 買東西、keep 收藏、photo 收藏的照片、me 我的
  *   edit.html   半頁。?id=記事編號，只畫編輯畫面，存好就關掉回聊天室
  *
  * 資料流程：
@@ -55,7 +55,7 @@
     ['一次貼好幾行', '存成一篇資料'],
     ['傳照片，再打一句', '那一句是照片的說明'],
     ['找 5678', '找內容、號碼或日期'],
-    ['清單', '看最急的 4 件']
+    ['待辦', '看最急的 4 件']
   ];
 
   /* ==========================================================
@@ -368,15 +368,15 @@
     help() {
       return '<div class="card pad"><div class="sec">在聊天室直接打字</div><p class="say" style="margin:0 0 6px;font-size:13px">照自己的話打就好，不用先選功能</p>' +
         HELP.map(h => '<div class="help"><code>' + esc(h[0]) + '</code><span>' + esc(h[1]) + '</span></div>').join('') + '</div>' +
-        '<div class="card pad"><div class="sec">下面的泡泡</div><p class="say">清單、日曆、買東西、收藏、我的，按了直接打開那一頁。要找以前記的，在清單上面搜尋，或在聊天室打「找」加關鍵字。</p></div>' +
+        '<div class="card pad"><div class="sec">下面的泡泡</div><p class="say">待辦、日曆、買東西、收藏、我的，按了直接打開那一頁。要找以前記的，在待辦上面搜尋，或在聊天室打「找」加關鍵字。</p></div>' +
         '<div class="card pad"><div class="sec">什麼時候會提醒</div><p class="say">有寫幾點、「幾小時後」、「前幾天」或「提醒我」，就會提醒；沒寫幾點的在早上 8 點。只寫日期的當成紀錄，不會提醒。猜錯了，按「不用提醒」泡泡就取消。</p></div>' +
-        '<div class="card pad"><div class="sec">做完了、記錯了</div><p class="say">點圓圈就是完成，紀錄會留著，在清單最下面「看已完成」可以還原。點內容可以改字、期限、提醒和標籤，也可以刪除。</p></div>' +
+        '<div class="card pad"><div class="sec">做完了、記錯了</div><p class="say">點圓圈就是完成，紀錄會留著，在待辦最下面「看已完成」可以還原。點內容可以改字、期限、提醒和標籤，也可以刪除。</p></div>' +
         '<div class="card pad"><div class="sec">誰看得到</div><p class="say">記事、資料和照片平常只有自己看得到。剛傳完按「設成共同」泡泡，或在編輯裡改成共同，兩個人才都看得到。買東西一直是共同的。</p></div>' +
         '<div class="savebar"><button class="btn" id="back">返回</button></div>';
     }
   };
 
-  /** 清單頁下半部。打字搜尋時只重畫這一塊，鍵盤才不會收起來 */
+  /** 待辦頁下半部。打字搜尋時只重畫這一塊，鍵盤才不會收起來 */
   function foundHtml() {
     const ok = n => (S.who === '全部' || n.shared === (S.who === '共同')) && (S.tag === '全部' || n.tag === S.tag) && hit(n, S.word);
     const open = todos().filter(ok);
