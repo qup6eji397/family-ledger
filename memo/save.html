@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <!-- 下載一張照片。在手機的瀏覽器打開（LINE 裡不能直接下載），網址 # 後面是 10 分鐘有效的下載碼 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>下載照片</title>
+  <link rel="stylesheet" href="style.css?v=1">
+  <script src="config.js?v=1"></script>
+</head>
+<body>
+  <div class="viewer">
+    <div class="im" id="im">載入中</div>
+    <div class="cap" id="cap"></div>
+    <div style="padding:8px 16px calc(14px + var(--safe))"><a class="btn" id="get" hidden style="display:block;color:#141414;text-decoration:none">下載到手機</a></div>
+  </div>
+  <script>
+    (async function () {
+      const im = document.getElementById('im'), get = document.getElementById('get');
+      try {
+        const res = await fetch(window.APP_CONFIG.API_URL, {
+          method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ api: 'ticketPhoto', ticket: location.hash.slice(1) })
+        });
+        const j = await res.json();
+        if (!j.ok) throw new Error(j.error);
+        const blob = await (await fetch(j.data.src)).blob();      // 文字編碼轉回圖檔
+        const url = URL.createObjectURL(blob);
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = url;
+        im.replaceChildren(img);
+        const title = j.data.text.split('\n')[0];
+        document.getElementById('cap').textContent = title;
+        get.href = url;
+        get.download = '隨手記_' + j.data.at.slice(0, 10) + (title ? '_' + title.replace(/[\\/:*?"<>|]/g, ' ').slice(0, 20) : '') + (blob.type === 'image/png' ? '.png' : '.jpg');
+        get.hidden = false;
+      } catch (e) { im.textContent = e.message || '連不上，請再試一次'; }
+    })();
+  </script>
+</body>
+</html>
