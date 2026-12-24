@@ -141,7 +141,8 @@ textarea.tin { resize: none; min-height: 44px; }
 .btn { padding: 12px; border-radius: 14px; background: #f1f1f1; font-weight: 600; text-align: center; }
 .btn.dark { background: var(--ink); color: #fff; width: 100%; }
 .btn:disabled { opacity: .55; }
-.btn-del { display: block; width: 100%; padding: 14px; color: #b3261e; margin: 4px 0 8px; }
+.btn.del { color: #b3261e; }
+.btn.del.sure { background: #b3261e; color: #fff; }   /* 按過一次，等第二次確認 */
 .opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 2px 0 14px; }
 .opt { padding: 10px 4px; border-radius: 12px; font-size: 14px; line-height: 20px; background: #f1f1f1; overflow: hidden; text-overflow: ellipsis; }
 .opt.on { background: var(--ink); color: #fff; }
@@ -173,6 +174,7 @@ body:not(.half) .mask ~ .toast { bottom: auto; top: 16px; }   /* 編輯時提示
 .sheet .hd button { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
 .sheet .in { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 0; }
 .sheet .ft { flex: none; padding: 10px 16px calc(14px + var(--safe)); border-top: 1px solid var(--line); }
+.sheet .ft.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .frow { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; border-top: 1px solid var(--line); font-size: 16px; }
 #rows > .frow:first-child { border-top: 0; }
 .frow > span:first-child { color: var(--sub); }

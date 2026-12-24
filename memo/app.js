@@ -368,6 +368,7 @@
     help() {
       return '<div class="card pad"><div class="sec">在聊天室直接打字</div><p class="say" style="margin:0 0 6px;font-size:13px">照自己的話打就好，不用先選功能</p>' +
         HELP.map(h => '<div class="help"><code>' + esc(h[0]) + '</code><span>' + esc(h[1]) + '</span></div>').join('') + '</div>' +
+        '<div class="card pad"><div class="sec">下面的泡泡</div><p class="say">清單、日曆、買東西、收藏、我的，按了直接打開那一頁。要找以前記的，在清單上面搜尋，或在聊天室打「找」加關鍵字。</p></div>' +
         '<div class="card pad"><div class="sec">什麼時候會提醒</div><p class="say">有寫幾點、「幾小時後」、「前幾天」或「提醒我」，就會提醒；沒寫幾點的在早上 8 點。只寫日期的當成紀錄，不會提醒。猜錯了，按「不用提醒」泡泡就取消。</p></div>' +
         '<div class="card pad"><div class="sec">做完了、記錯了</div><p class="say">點圓圈就是完成，紀錄會留著，在清單最下面「看已完成」可以還原。點內容可以改字、期限、提醒和標籤，也可以刪除。</p></div>' +
         '<div class="card pad"><div class="sec">誰看得到</div><p class="say">記事、資料和照片平常只有自己看得到。剛傳完按「設成共同」泡泡，或在編輯裡改成共同，兩個人才都看得到。買東西一直是共同的。</p></div>' +
@@ -577,7 +578,9 @@
     m.className = 'mask';
     m.innerHTML = '<button class="shut" aria-label="關閉"></button><div class="sheet" role="dialog" aria-label="編輯"><div class="hd"><span>' + (E.id ? '編輯' : isBuy ? '加要買的東西' : '記一筆') + '</span><button class="x" aria-label="關閉">' + CROSS + '</button></div>' +
       '<div class="in"><label><span class="sr">內容</span><textarea class="tin" id="text" rows="1" placeholder="' + (E.kind === '照片' ? '寫一句說明，之後找得到' : isBuy && !E.id ? '可以一次寫好幾樣，用空白隔開' : '要記什麼') + '">' + esc(E.text) + '</textarea></label><div id="rows" style="margin-top:6px"></div>' +
-      (E.id ? '<button class="btn-del" id="del">刪除這筆</button>' : '<div style="height:10px"></div>') + '</div><div class="ft"><button class="btn dark" id="save">儲存</button></div></div>';
+      '<div style="height:10px"></div></div>' +
+      // 底部固定一排：左邊刪除、右邊儲存；新增時還沒有東西可以刪，只放儲存
+      '<div class="ft' + (E.id ? ' two' : '') + '">' + (E.id ? '<button class="btn del" id="del">刪除這筆</button>' : '') + '<button class="btn dark" id="save">儲存</button></div></div>';
     document.body.appendChild(m);
     const ta = $('#text', m);
     const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, 168) + 'px'; };   // 跟著內容長高，最多 7 行
@@ -697,8 +700,10 @@
     const old = S.ed.old;
     if (!btn.dataset.sure) {
       btn.dataset.sure = '1';
-      btn.textContent = '再按一次就刪除，刪了找不回來';
-      setTimeout(() => { if (btn.isConnected && !btn.disabled) { delete btn.dataset.sure; btn.textContent = '刪除這筆'; } }, 3000);
+      btn.classList.add('sure');
+      btn.textContent = '再按一次刪除';
+      toast('刪了找不回來');
+      setTimeout(() => { if (btn.isConnected && !btn.disabled) { delete btn.dataset.sure; btn.classList.remove('sure'); btn.textContent = '刪除這筆'; } }, 3000);
       return;
     }
     btn.disabled = true;
@@ -714,6 +719,7 @@
       toast(e.message);
       btn.disabled = false;
       delete btn.dataset.sure;
+      btn.classList.remove('sure');
       btn.textContent = '刪除這筆';
     } finally { S.busy--; }
   }
