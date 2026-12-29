@@ -64,6 +64,7 @@
     ['寫備註（泡泡）', '下一句補在剛剛的連結上'],
     ['一次貼好幾行', '存成一篇資料'],
     ['傳照片，再打一句', '那一句是照片的說明'],
+    ['買東西的 ＋（網頁）', '可以直接加照片'],
     ['要買的（泡泡）', '把剛傳的照片放進買東西'],
     ['找 5678', '找內容、號碼或日期'],
     ['待辦', '跳出卡片，可以直接打勾']
@@ -671,7 +672,8 @@
           ['buy', '買東西', D.chat([D.me('買 濕紙巾 牛奶*4')]) + D.card('要買的東西', D.row('濕紙巾', '', '', undefined, false, mine) + D.row('牛奶 × 4', '', '', undefined, false, his)) +
             say('用空格分開，一次可以加好幾樣。買到了就點圓圈，另一個人也會看到。') +
             say('右邊的圓章是誰加的：和「我的」頭像同色的是你，深色的是另一個人。') +
-            say('<b>有照片的：</b>傳照片後按「要買的」泡泡，下一句就是品名；以前存的，到收藏 › 照片點開，按「要買的」。放進去後，兩個人都看得到那張照片。買到了照片也會留著，在收藏裡找得到。')]
+            say('<b>加照片：</b>在買東西按 ＋，再按「加照片」。已經在清單上的，點開那一樣也能加、換或拿掉。') +
+            say('在聊天室傳照片後，按「要買的」泡泡，下一句就是品名。以前存的，到收藏 › 照片點開，按「要買的」。放進去後，兩個人都看得到那張照片。買到了照片也會留著，在收藏裡找得到。')]
         ]],
         ['想整理時', [
           ['tag', '標籤和旗幟', D.chat([D.me('#家庭 1/1 遛狗')]) + D.card('', D.row('遛狗', '1/1（五）', '家庭', 'red')) +
@@ -1111,7 +1113,7 @@
   const whoOf = n => (!n.shared ? 'me' : n.who || 'both');
   /** 寫成一句話用的：「你」「宇辰」「你和宇辰」 */
   const whoSay = n => ({ me: '你', mate: mateName(), both: S.me.mate ? '你和' + mateName() : '你' }[whoOf(n)]);
-  const core = E => JSON.stringify([E.text, E.due, E.rule, E.rep, E.tag, E.flag, E.shared, E.who, cleanSub(E.sub), E.add.length, E.fdel]);
+  const core = E => JSON.stringify([E.text, E.due, E.rule, E.rep, E.tag, E.flag, E.shared, E.who, cleanSub(E.sub), E.add.length, E.fdel, !!E.pdel]);
   const cleanSub = list => list.map(x => ({ t: x.t.replace(/\s+/g, ' ').trim(), ok: !!x.ok })).filter(x => x.t);
   /** 能不能分享到 LINE：要在 LINE 裡，而且後台啟用過；不能用就不放圖示 */
   const canSend = () => { try { return !!liff.isApiAvailable && liff.isApiAvailable('shareTargetPicker'); } catch (e) { return false; } };
@@ -1146,7 +1148,7 @@
     m.innerHTML = '<button class="shut" aria-label="關閉"></button><div class="sheet" role="dialog" aria-label="編輯"><div class="hd"><span>' + (E.id ? '編輯' : isBuy ? '加要買的東西' : '記一筆') + '</span><button class="x" aria-label="關閉">' + CROSS + '</button></div>' +
       '<div class="top1" id="top1"></div><div class="in"><label><span class="sr">內容</span><textarea class="ttl' + (E.kind === '資料' ? ' doc' : '') + '" id="text" rows="1" placeholder="' + (E.urls ? '寫備註，之後找得到' : E.kind === '照片' ? '寫一句說明，之後找得到' : isBuy ? (E.id ? '寫品名，例如 洗衣精' : '可以一次寫好幾樣，用空白隔開') : '要記什麼') + '">' + esc(E.text) + '</textarea></label>' +
       (E.urls || []).map(u => '<button class="url" data-open="' + esc(u) + '">' + esc(u) + '</button>').join('') +
-      '<div id="more"></div></div><div class="ft" id="ft"></div></div><input type="file" id="pick" multiple hidden accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip">';
+      '<div id="more"></div></div><div class="ft" id="ft"></div></div><input type="file" id="pick" hidden ' + (isBuy ? 'accept="image/*">' : 'multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip">');
     document.body.appendChild(m);
     const ta = $('#text', m);
     const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, E.kind === '資料' ? 260 : 200) + 'px'; };   // 跟著內容長高，再多就在框裡捲動
@@ -1176,17 +1178,33 @@
       '<button class="tb" data-pan="tag" aria-label="選標籤">' + (E.tag ? tagHtml(E.tag) : '<span class="tag no">未分類</span>') + '</button>' +
       (E.kind === '記事' ? '<button class="fl" id="eflag" aria-label="選旗幟顏色">' + FLAG(E.flag) + '</button>' : '');
   }
+  const CAMERA = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8.2h3.2l1.6-2.4h6.4l1.6 2.4H20v10.6H4z"/><circle cx="12" cy="13.2" r="3.3"/></svg>';
+  /**
+   * 買東西的照片：還沒有的是「加照片」，有的可以放大、換掉、拿掉。按送出才會真的存。
+   * E.add 放新選的那一張（最多一張），E.pdel 是要拿掉原本的
+   */
+  function buyPicHtml(E) {
+    const old = E.old, had = !!(old && old.pic), add = E.add[0];
+    if (old && isClosed(old)) return had ? '<button class="pv" data-view="' + old.id + '" aria-label="放大照片">' + thumb(old.id) + '</button>' : '';
+    if (!add && (!had || E.pdel)) {
+      return '<button class="bp-add" id="bpick">' + CAMERA + '<span>加照片</span></button>' + (E.pdel ? '<p class="bp-say">按送出後，原本的照片會刪掉</p>' : '');
+    }
+    return '<div class="bp">' + (add ? '<span class="pv"><img class="im" alt="剛選的照片" src="' + add.url + '"></span>' : '<button class="pv" data-view="' + old.id + '" aria-label="放大照片">' + thumb(old.id) + '</button>') +
+      '<div><button class="btn" id="bpick">換照片</button><button class="btn" id="bpdel">拿掉</button></div></div>' +
+      (add && had ? '<p class="bp-say">按送出後，原本的照片會刪掉</p>' : add && !old ? '<p class="bp-say">有照片時，上面整句是一樣東西的名字，可以先不寫</p>' : '');
+  }
   function drawMore() {
     const E = S.ed, old = E.old;
     let h = '';
-    if (old && (old.pic || old.kind === '照片')) h += '<button class="pv" data-view="' + old.id + '" aria-label="放大照片">' + thumb(old.id) + '</button>';
+    if (E.kind === '買') h += buyPicHtml(E);
+    else if (old && old.kind === '照片') h += '<button class="pv" data-view="' + old.id + '" aria-label="放大照片">' + thumb(old.id) + '</button>';
     if (old && isClosed(old)) h += '<div class="frow"><span>' + old.status + '</span><span>' + esc(label(old.doneAt.slice(0, 16)) + '・' + old.doneBy) + '<button class="link" data-back="1">還原</button></span></div>';
     if (E.kind === '記事') {
       h += E.sub.map((x, i) => '<div class="sub"><button class="tick' + (x.ok ? ' on' : '') + '" data-sok="' + i + '" aria-label="完成子任務"><i>' + CHECK + '</i></button><input data-sub="' + i + '" class="' + (x.ok ? 'ok' : '') + '" value="' + esc(x.t) + '" maxlength="100" placeholder="輸入子任務" enterkeyhint="next" aria-label="子任務"><button class="sx" data-sx="' + i + '" aria-label="刪掉子任務">' + X2 + '</button></div>').join('') +
         (E.sub.length < 30 ? '<button class="addsub" id="sadd">＋ 新增子任務</button>' : '');
     }
     h += E.files.filter(f => !E.fdel.includes(f.id)).map(f => '<div class="file"><button data-file="' + esc(f.id) + '"><b>' + esc(f.name) + '</b></button><button class="sx" data-fx="' + esc(f.id) + '" aria-label="拿掉附件">' + X2 + '</button></div>').join('') +
-      E.add.map((f, i) => '<div class="file"><span>' + (f.url ? '<img alt="" src="' + f.url + '">' : '') + '<b>' + esc(f.name) + '</b><small>按送出後上傳</small></span><button class="sx" data-ax="' + i + '" aria-label="拿掉附件">' + X2 + '</button></div>').join('');
+      (E.kind === '買' ? [] : E.add).map((f, i) => '<div class="file"><span>' + (f.url ? '<img alt="" src="' + f.url + '">' : '') + '<b>' + esc(f.name) + '</b><small>按送出後上傳</small></span><button class="sx" data-ax="' + i + '" aria-label="拿掉附件">' + X2 + '</button></div>').join('');
     // 清單上只有一個字的圓章，完整的名字和時間寫在這裡
     if (old && (old.shared || old.kind === '買')) h += '<div class="by">' + whoBadge(old.by, old.by, 's') + '<span>' + esc(old.by + (old.kind === '買' ? '加的・' : '記的・') + label(old.at.slice(0, 16))) + (askedBy(old) ? '・' + esc(askedBy(old)) : '') + '</span></div>';
     $('#more').innerHTML = h;
@@ -1305,7 +1323,11 @@
     if (id === 'save') return save(b);
     if (d.back) return restoreHere();
     if (d.pan !== undefined) return openPan(d.pan);
-    if (d.tool === 'attach') return $('#pick').click();
+    if (d.tool === 'attach' || id === 'bpick') return $('#pick').click();
+    if (id === 'bpdel') {                                       // 剛選的先取消；沒有剛選的，才是拿掉原本的
+      if (E.add.length) E.add = []; else E.pdel = true;
+      return drawMore();
+    }
     if (d.tool) return openPan(d.tool);
     if (id === 'eflag') return flagMenu(b, E.flag, f => { E.flag = f; drawTop(); });
     if (d.view) return viewPhoto(d.view);
@@ -1405,6 +1427,16 @@
   async function addFiles(input) {
     const E = S.ed, list = Array.from(input.files);
     input.value = '';
+    if (E.kind === '買') {                                      // 買東西一樣只放一張照片，再選一次就是換掉
+      const f = list[0];
+      if (!f) return;
+      if (!/^image\//.test(f.type)) return toast('這裡只能放照片');
+      const small = await shrink(f);
+      if (small.size > FILE_MAX) return toast('照片超過 10 MB');
+      if (S.ed !== E) return;
+      E.add = [{ name: small.name, type: small.type, blob: small, url: URL.createObjectURL(small) }];
+      return drawMore();
+    }
     for (const f of list) {
       if (E.files.length - E.fdel.length + E.add.length >= FILE_COUNT) { toast('一筆最多 ' + FILE_COUNT + ' 個附件'); break; }
       if (/^video\//.test(f.type)) { toast('錄影檔太大，不能放'); continue; }
@@ -1444,7 +1476,8 @@
   async function save(btn) {
     const E = S.ed, old = E.old;
     const text = !E.urls ? E.text.trim() : E.text.trim() === E.memo ? old.text : [E.text.trim()].concat(E.urls).filter(Boolean).join(' ');   // 備註沒改就整串照舊
-    if (!text && E.kind !== '照片' && !(old && old.pic)) return toast('還沒寫內容');
+    const pic = E.kind === '買' ? E.add[0] : null;               // 買東西新選的照片
+    if (!text && E.kind !== '照片' && !pic && !(old && old.pic && !E.pdel)) return toast(E.pdel ? '沒有照片，就要寫品名' : '還沒寫內容');
     // 只送有改到的欄位
     const p = {}, was = old || {};
     if (!old || text !== old.text) p.text = text;
@@ -1459,17 +1492,28 @@
     if ((!old || E.shared !== !!was.shared) && E.kind !== '買') p.shared = E.shared;   // 新增的一定要送，不然會照預設
     // 提醒誰：沒有特別指定時，後台會照個人或共同自己決定，所以和那個預設不同才送
     if (E.kind === '記事' && E.who !== (old && E.shared === !!was.shared ? whoOf(old) : E.shared ? 'both' : 'me')) p.who = E.who;
-    if (old && !Object.keys(p).length && !E.add.length && !E.fdel.length) return closeEdit();
+    if (old && !Object.keys(p).length && !E.add.length && !E.fdel.length && !E.pdel) return closeEdit();
     if (old) p.id = old.id;
 
     busyBtn(btn, '儲存中');                                     // 存好會關掉，失敗會整排重畫，不用自己恢復
     S.busy = (S.busy || 0) + 1;
     try {
-      let got = !old || Object.keys(p).length > 1 ? [].concat(await api(!old && E.kind === '買' ? 'buy' : 'save', p)) : [old];
+      const fresh = !old && pic;                                // 新的一樣，品名和照片一起送
+      let got = fresh ? [] : !old || Object.keys(p).length > 1 ? [].concat(await api(!old && E.kind === '買' ? 'buy' : 'save', p)) : [old];
       got.forEach(n => patch(n.id, n));
       let n = got[0];
       // 新增的已經存好了：附件如果失敗，再按一次只會重傳附件，不會多出一筆
       if (n && !old && E.kind !== '買') { E.id = n.id; E.old = n; }
+      if (pic) {
+        n = await api('buyPic', { id: old ? old.id : '', text: old ? '' : text, name: pic.name, type: pic.type, data: await toBase64(pic.blob) });
+        S.thumbs[n.id] = pic.url;                               // 直接用手機裡的這一張，不用等縮圖
+        E.add = [];
+        patch(n.id, n);
+      } else if (E.pdel && old.pic) {
+        n = await api('buyPicDel', { id: old.id });
+        delete S.thumbs[n.id];
+        patch(n.id, n);
+      }
       while (E.fdel.length) { n = await api('fileDel', { id: n.id, fid: E.fdel[0] }); E.fdel.shift(); E.files = n.files; E.old = n; patch(n.id, n); }
       while (E.add.length) {
         const f = E.add[0];
