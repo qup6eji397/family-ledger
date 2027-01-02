@@ -136,6 +136,8 @@
       body: JSON.stringify(body)
     });
     const j = await res.json();
+    // 改過紀錄後，別的月份「帶入的上月結餘」也可能跟著變，所以看過的月份都標成舊的
+    if (j.ok && CARRY_WRITES.indexOf(name) >= 0) Object.keys(S.monthCache).forEach(k => { S.monthCache[k].stale = true; });
     if (j.ok && PERSIST_APIS.indexOf(name) >= 0) setTimeout(persist, 0);   // 存一份到手機，下次打開先顯示
     if (!j.ok) {
       // 憑證過期：重新登入一次
@@ -152,6 +154,8 @@
    * ========================================================== */
   const CACHE_KEY = 'family-ledger-cache-v1';
   const PERSIST_APIS = ['boot', 'options', 'month', 'report', 'savings', 'mine', 'savdelete', 'goalsave', 'goalmove', 'goaldel', 'setme', 'savetx', 'saveinc', 'convert', 'delete', 'delinc', 'undo', 'undoinc', 'split', 'toinst'];
+  // 會改到收入、支出或存入的 API；成功後其他月份的上月結餘要重抓（見 api()）
+  const CARRY_WRITES = ['savetx', 'saveinc', 'convert', 'delete', 'delinc', 'undo', 'undoinc', 'split', 'toinst', 'savdeposit', 'savdelete', 'billpaid', 'billundo', 'recondo'];
   function persist() {
     try {
       localStorage.setItem(CACHE_KEY, JSON.stringify({
@@ -541,7 +545,7 @@
     drawDetail();
     scrollToY(restore ? (S.detailScroll || 0) : 0);
     prefetchAround(S.ym);
-    if (hasCache && S.monthStale) refreshMonthQuietly();
+    if (hasCache && (S.monthStale || S.month.stale)) refreshMonthQuietly();
   }
 
   /**
@@ -558,7 +562,7 @@
 
   /** 兩份月份資料內容一樣嗎（一樣就不用重畫，避免畫面跳動） */
   function sameMonth(a, b) {
-    return !!a && !!b && a.ym === b.ym && JSON.stringify([a.records, a.incomes, a.pendingRecon, a.deposits]) === JSON.stringify([b.records, b.incomes, b.pendingRecon, b.deposits]);
+    return !!a && !!b && a.ym === b.ym && JSON.stringify([a.records, a.incomes, a.pendingRecon, a.deposits, a.carry]) === JSON.stringify([b.records, b.incomes, b.pendingRecon, b.deposits, b.carry]);
   }
 
   /** 背景重抓這個月，抓到後保持捲動位置重畫 */
@@ -619,6 +623,8 @@
    * 依篩選算出上方卡片的數字。
    * 有用「存」轉進存款時，大數字＝收入－支出－存入，標題寫「可動用（已扣存款）」；支出不變。
    * 手動更新餘額不算存入。篩選帳戶時，只扣從那個帳戶轉出的（x.from，來自試算表「設定」的「存款轉出帳戶_名字」）。
+   * 上個月的結餘（m.carry，後端 carryOver_ 即時推算）會加進大數字，但不算收入，收入和支出維持當月的數字。
+   * 共同（只看支出）和單一帳戶不帶入：刷卡記在信用卡，不會從扣款帳戶扣掉，累加起來會越差越多。
    */
   function heroNumbers(who) {
     const m = anaSrc();
@@ -629,12 +635,20 @@
     const saved = acct && !income ? 0   // 只有支出的帳戶顯示花了多少，不是可動用，所以不扣
       : (m.deposits || []).filter(x => who === 'all' || x.name === who || (acct && x.from === who.slice(5))).reduce((s, x) => s + x.amt, 0);
     const pre = m.year ? m.ym + ' 年' : '';
+    // 沒有 carry（起算月份以前、或舊快取）時當作 0
+    const carry = !m.carry || who === '共同' || acct ? 0 : who === 'all' ? m.carry.all : m.carry.people[who] || 0;
     let label = who === 'all' ? (m.year ? pre + '結餘' : '本月結餘') : who === '共同' ? pre + '共同支出'
       : acct ? whoLabel(who) + (income ? '的結餘' : '的支出') : who + (m.year ? ' ' + pre : '的') + '結餘';
     if (saved) label = (who === 'all' ? (m.year ? pre : '本月') : whoLabel(who) + (m.year ? ' ' + pre : '')) + '可動用（已扣存款）';
     // 只有支出的帳戶（信用卡）直接顯示花了多少，比顯示負數好懂
-    const big = who === '共同' || (acct && !income) ? expense : income - expense - saved;
-    return { expense: expense, income: income, saved: saved, label: label, big: big };
+    const big = who === '共同' || (acct && !income) ? expense : carry + income - expense - saved;
+    return { expense: expense, income: income, saved: saved, carry: carry, carryText: carryText(carry, m.year), label: label, big: big };
+  }
+
+  /** 大數字下面那行小字：含上月結餘 12,345；上個月透支時寫「已扣上月透支」；沒有帶入就是空字串 */
+  function carryText(n, year) {
+    const t = year ? '去年' : '上月';
+    return !n ? '' : (n > 0 ? '含' + t + '結餘 ' : '已扣' + t + '透支 ') + money(Math.abs(n));
   }
 
   /** 畫整個明細頁（quiet：背景更新，不跑進場動畫、不重設數字動畫） */
@@ -696,6 +710,7 @@
     html += '<div class="hero"><div class="row"><div class="label" id="heroLabel">' + esc(n.label) + '</div>' +
       '<button class="who-btn" id="whoBtn">' + esc(whoName(S.who)) + '<i class="chev-d sm"></i></button></div>' +
       '<div class="big num" id="heroBig">' + (n.big < 0 ? '−' : '') + money(Math.abs(n.big)) + '</div>' +
+      '<div class="carry num" id="heroCarry"' + (n.carryText ? '' : ' hidden') + '>' + esc(n.carryText) + '</div>' +
       '<div class="foot"><span>收入 <b class="num" id="heroInc">' + money(n.income) + '</b></span><span>支出 <b class="num" id="heroExp">' + money(n.expense) + '</b></span>' +
       '<span id="heroSavBox"' + (n.saved ? '' : ' hidden') + '>存入 <b class="num" id="heroSav">' + money(n.saved) + '</b></span></div>' +
       '<div class="pop" id="whoPop">' + filters.map(item).join('') +
@@ -703,11 +718,14 @@
     return html;
   }
 
-  /** 更新卡片標題和「存入」那一格（沒有存入就藏起來） */
+  /** 更新卡片標題、「上月結餘」那行和「存入」那一格（沒有就藏起來） */
   function showHeroSaved(n) {
     const label = document.getElementById('heroLabel');
     if (!label) return;
     label.textContent = n.label;
+    const carry = document.getElementById('heroCarry');
+    carry.hidden = !n.carryText;
+    carry.textContent = n.carryText;
     document.getElementById('heroSavBox').hidden = !n.saved;
     document.getElementById('heroSav').textContent = money(n.saved);
   }
@@ -1455,7 +1473,7 @@
         if (pageHash() === '#analysis' && S.ym === ym) drawReportNotes();
       }).catch(() => {});
     }
-    if (hasMonth && S.monthStale) {
+    if (hasMonth && (S.monthStale || S.month.stale)) {
       const ym = S.ym;
       api('month', { ym: ym, who: 'all' }).then(d => {
         S.monthCache[ym] = d;

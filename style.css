@@ -36,6 +36,8 @@ main { max-width: 480px; margin: 0 auto; padding: 14px 14px 24px; }
 .hero { background: var(--accent); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
 .hero .label { font-size: 14px; font-weight: 600; }
 .hero .big { font-size: 40px; font-weight: 700; margin: 6px 0 10px; letter-spacing: .5px; }
+/* 大數字下面的「含上月結餘」小字 */
+.hero .carry { font-size: 13px; margin: -6px 0 10px; }
 .hero .foot { display: flex; justify-content: space-between; font-size: 14px; }
 
 /* ---------- 待對帳提醒 ---------- */
